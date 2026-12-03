@@ -15,11 +15,17 @@ fn library() -> Library {
     Library::from_text(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
 
+/// 5 s in an optimised build, the one that matters (CI runs these with `--release` too); a debug
+/// build on a small CI machine is several times slower, and a runaway case would take minutes.
+fn budget() -> Duration {
+    if cfg!(debug_assertions) { Duration::from_secs(30) } else { Duration::from_secs(5) }
+}
+
 fn codes(text: &str) -> Vec<&'static str> {
     assert!(text.len() <= CAP + 64, "{} bytes", text.len());
     let start = Instant::now();
     let (_, problems) = check(text, &library(), &Profile::conformance());
-    assert!(start.elapsed() < Duration::from_secs(5), "took {:?}", start.elapsed());
+    assert!(start.elapsed() < budget(), "took {:?}", start.elapsed());
     problems.iter().map(|p| p.code).collect()
 }
 
