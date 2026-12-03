@@ -13,7 +13,7 @@ use crate::value::{Map, Node, Value};
 pub struct Tool {
     pub name: String,
     pub description: String,
-    /// The args object, as a signature prints it: `{run: string, machine?: string}`.
+    /// The args object, as a signature prints it: `{id: string, status?: string}`.
     pub args: String,
     /// What it returns, the same way.
     pub returns: String,

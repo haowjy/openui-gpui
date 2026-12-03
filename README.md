@@ -75,10 +75,6 @@ with data: Stack(children: [Text(text: "Support", variant: "heading"), Metric(la
 - Prompt generation from a library (prompt.md). Write the system prompt yourself for now.
 - `dataSources` and provenance (lang-core 1.2.0).
 
-## In use
-
-[Magnum](https://magnumade.com), a native desktop app for coding agents, uses this crate to draw what agents write as native pages.
-
 ## Licence
 
 MIT. The parser, evaluator, runtime, edit merge and message format are a port of OpenUI's `@openuidev/lang-core` (MIT, Copyright Thesys Inc.). Its licence is in [LICENSE-openui](LICENSE-openui), and the vendored fixtures keep theirs in [tests/fixtures/openui-1.0/LICENSE](tests/fixtures/openui-1.0/LICENSE).
