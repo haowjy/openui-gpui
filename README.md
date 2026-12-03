@@ -25,7 +25,8 @@ No UI toolkit, no async runtime, no JavaScript and no C code.
 | Upstream fixtures | `spec/fixtures/1.0`, copied unchanged into [`tests/fixtures/openui-1.0`](tests/fixtures/openui-1.0) |
 | Program cases | 59 of 59 pass: grammar, streaming, evaluation, state, actions, errors, entry, editing, and form validation rules. Streaming cases pass both chunk by chunk and as one parse. |
 | Interaction cases | 12 of 12 pass: clicks and typing replayed on the running page |
-| Beyond the fixtures | Every fixture program cut at every character still equals a whole parse. The 1.1 additions (fences, maths over lists, expression defaults, query order and `query-cycle`) have their own tests in [`tests/spec_1_1.rs`](tests/spec_1_1.rs), since the upstream fixtures are still 1.0. |
+| Beyond the fixtures | Every fixture program cut at every character still equals a whole parse. The 1.1 additions (fences, maths over lists, expression defaults, queries that wait for each other, `query-cycle`) and lang-core 1.2's named prop types have their own tests in [`tests/spec_1_1.rs`](tests/spec_1_1.rs), since the upstream fixtures are still 1.0. |
+| Reference implementation | `@openuidev/lang-core` 1.2.0, without `dataSources` |
 
 Run them with `cargo test`.
 
@@ -72,7 +73,7 @@ with data: Stack(children: [Text(text: "Support", variant: "heading"), Metric(la
 ## Not included yet
 
 - Prompt generation from a library (prompt.md). Write the system prompt yourself for now.
-- `dataSources` and provenance, added to `lang-core` after 1.1.
+- `dataSources` and provenance (lang-core 1.2.0).
 
 ## In use
 

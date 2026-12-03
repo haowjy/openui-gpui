@@ -20,3 +20,6 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo fmt --check
       - run: cargo run --example stream
+      - run: cargo doc --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
