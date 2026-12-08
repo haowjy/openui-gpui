@@ -22,6 +22,9 @@ gpui-kit-assets = "0.13.0"
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 serde_json = "1"
+# examples/chat: a blocking HTTPS client on a worker thread, and the channel back to the UI.
+ureq = "3.3"
+futures = "0.3"
 
 [workspace]
 members = ["snapshot"]

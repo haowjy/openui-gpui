@@ -42,6 +42,12 @@ pub use gpui_kit_assets::AllAssets as Assets;
 /// `@openuidev/react-ui` 0.20.3; see `assets/README.md`).
 pub const SYSTEM_PROMPT: &str = include_str!("../assets/system-prompt.md");
 
+/// The system message for [OpenUI Gateway](https://www.openui.com/docs/gateway) in place of
+/// [`SYSTEM_PROMPT`]: the standard library as the Gateway's `]]>openui:config` block. The Gateway
+/// builds the prompt from it, and validates and corrects the reply against the library while it
+/// streams. Other OpenAI-compatible endpoints need the full [`SYSTEM_PROMPT`].
+pub const GATEWAY_SYSTEM_PROMPT: &str = include_str!("../assets/gateway-system-prompt.txt");
+
 /// OpenUI's standard component library (`openuiLibrary`, 82 components), as the parser reads it.
 pub fn standard_library() -> Arc<Library> {
     static LIBRARY: LazyLock<Arc<Library>> = LazyLock::new(|| {
