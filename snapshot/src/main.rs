@@ -9,7 +9,8 @@
 //! Writes `snapshots/out/<fixture>-<percent>.png`. Options: `--at` (stream percentages,
 //! default 25,50,75,100), `--width`/`--height` (logical px, default 900×1100), `--out` (dir), `--font`
 //! (UI font family: the headless text system can't pick weights from a variable font, so a
-//! static family such as `Fira Sans` shows bold where the system font wouldn't).
+//! static family such as `Fira Sans` shows bold where the system font wouldn't), `--dark` (the dark
+//! theme; files get a `-dark` suffix).
 //! At 100% the stream is finished and queries are answered by the fixture's mock tools.
 
 #[path = "../../examples/common/mod.rs"]
@@ -51,6 +52,7 @@ struct Options {
     height: f32,
     out: PathBuf,
     font: Option<String>,
+    dark: bool,
 }
 
 fn options() -> Result<Options> {
@@ -61,6 +63,7 @@ fn options() -> Result<Options> {
         height: 1100.,
         out: common::repo_root().join("snapshots/out"),
         font: None,
+        dark: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -71,6 +74,7 @@ fn options() -> Result<Options> {
             "--height" => o.height = value()?.parse()?,
             "--out" => o.out = value()?.into(),
             "--font" => o.font = Some(value()?),
+            "--dark" => o.dark = true,
             _ => o.fixtures.push(arg),
         }
     }
@@ -91,6 +95,9 @@ fn main() -> Result<()> {
         gpui_platform::current_headless_renderer()
     });
     cx.update(gpui_component::init);
+    if o.dark {
+        cx.update(|cx| gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx));
+    }
     if let Some(font) = &o.font {
         cx.update(|cx| gpui_component::Theme::global_mut(cx).font_family = font.clone().into());
     }
@@ -120,7 +127,7 @@ fn main() -> Result<()> {
             cx.update_window(window.into(), |_, window, _| window.refresh())?;
             cx.run_until_parked();
             let image = cx.capture_screenshot(window.into())?;
-            let path = o.out.join(format!("{}-{percent:03}.png", fixture.name));
+            let path = o.out.join(format!("{}-{percent:03}{}.png", fixture.name, if o.dark { "-dark" } else { "" }));
             image.save(&path)?;
             println!("{}", path.display());
             cx.update_window(window.into(), |_, window, _| window.remove_window())?;
