@@ -7,6 +7,8 @@
 //! Save Changes then runs "Save Changes" in that form, which sends the rows to the assistant as
 //! OpenUI's renderer does. Only the cell being edited and the saved rows are widget state.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, AppContext as _, Entity, InteractiveElement as _, IntoElement as _, KeyDownEvent,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window,
@@ -151,7 +153,7 @@ struct Editing {
 struct Target {
     handle: RuntimeHandle,
     name: SharedString,
-    rows: Vec<Row>,
+    rows: Rc<Vec<Row>>,
 }
 
 impl Target {
@@ -160,7 +162,7 @@ impl Target {
     }
 
     fn set_cell(&self, row: usize, col: usize, value: Value, cx: &mut App) {
-        let mut rows = self.rows.clone();
+        let mut rows = (*self.rows).clone();
         let Some(r) = rows.get_mut(row) else { return };
         if r.values.len() <= col {
             r.values.resize(col + 1, Value::Str(String::new()));
@@ -184,13 +186,15 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         };
     }
     let name: SharedString = props.text("name").filter(|n| !n.is_empty()).unwrap_or_else(|| "editableTable".into());
-    let rows = rows_of(Some(&rcx.runtime().field(Some(&name), &name)))
-        .or_else(|| rows_of(props.get("data")))
-        .unwrap_or_default();
-    let streaming = rcx.streaming();
+    let rows = Rc::new(
+        rows_of(Some(&rcx.runtime().field(Some(&name), &name)))
+            .or_else(|| rows_of(props.get("data")))
+            .unwrap_or_default(),
+    );
+    let loading = rcx.loading();
     let state = rcx.use_state(|_, _| TableState { saved: None, editing: None });
-    if !streaming && state.read(rcx.cx).saved.is_none() {
-        let initial = rows.clone();
+    if !loading && state.read(rcx.cx).saved.is_none() {
+        let initial = (*rows).clone();
         state.update(rcx.cx, |s, _| s.saved = Some(initial));
     }
     let target = Target { handle: rcx.handle(), name: name.clone(), rows: rows.clone() };
@@ -231,7 +235,7 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
                 .children(cells),
         );
     }
-    if rows.is_empty() && streaming {
+    if rows.is_empty() && loading {
         body.push(h_flex().w_full().h(px(44.)).px_3().child(placeholder()));
     }
     let saved = state.read(rcx.cx).saved.clone();
@@ -404,7 +408,7 @@ fn changes_bar(
         let (target, state) = (target.clone(), state.clone());
         let form = target.name.clone();
         move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-            let rows = target.rows.clone();
+            let rows = (*target.rows).clone();
             target.write(&rows, cx);
             state.update(cx, |s, cx| {
                 s.saved = Some(rows);

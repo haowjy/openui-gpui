@@ -55,6 +55,7 @@ fn columns(el: &Element) -> Vec<Column<'_>> {
             let label = props.text("label").unwrap_or_default();
             let chars = data
                 .iter()
+                .take(50)
                 .map(|v| match v {
                     // A component (a tag, a button) is about this wide.
                     Value::Element(_) => 10,
