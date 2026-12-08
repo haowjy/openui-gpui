@@ -63,8 +63,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `TextContent("Hel` arrives as text `"Hel"` and grows. Show it. Where a required prop has
   nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. An element
   missing a required prop entirely never reaches you: the parser drops it until it has one.
-- **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop (and holds
-  a placeholder while a partial element has none yet); `rcx.child(el, "prop")` one element;
+- **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
+  reply streams it holds a placeholder where a child the model has written a reference to
+  hasn't been defined yet (the parser drops such items without a hole, so `children` walks the
+  statement's source beside the evaluated list; inline elements have no source and just grow),
+  and one while a partial element has no children yet; `rcx.child(el, "prop")` one element;
   `rcx.render(child_el, "slot")` a sub-element you picked out yourself. For a sub-element you
   draw yourself instead of dispatching (`TabItem` inside `Tabs`), wrap the work in
   `rcx.enter(item, "items.3", |rcx| ...)` so its children are keyed under it.

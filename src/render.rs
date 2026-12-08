@@ -12,8 +12,9 @@ use gpui::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
+use openui_lang::parse::Statement;
 use openui_lang::runtime::Runtime;
-use openui_lang::{Element, Map, Plan, Value, js};
+use openui_lang::{Element, Map, Node, Plan, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
@@ -335,10 +336,24 @@ impl<'a> RenderCx<'a> {
     }
 
     /// Prop `prop` of `el` rendered as a list of children: each item a component or text. While
-    /// `el` is still being written and has none yet, a skeleton holds its place.
+    /// the reply streams, a skeleton holds the place of children it hasn't written yet, so they
+    /// arrive where they belong instead of pushing in above what is already drawn.
     pub fn children(&mut self, el: &Element, prop: &str) -> Vec<AnyElement> {
         let mut out = match el.props.get(prop) {
-            Some(Value::List(items)) => self.render_list(items, prop),
+            Some(Value::List(items)) => {
+                let waiting = self.waiting_slots(el, prop, items);
+                let mut out = Vec::with_capacity(items.len() + waiting.len());
+                for (i, item) in items.iter().enumerate() {
+                    if waiting.contains(&i) {
+                        out.push(placeholder().into_any_element());
+                    }
+                    out.extend(self.render_value(item, &format!("{prop}.{i}")));
+                }
+                if waiting.contains(&items.len()) {
+                    out.push(placeholder().into_any_element());
+                }
+                out
+            }
             Some(v) => self.render_value(v, prop).into_iter().collect(),
             None => Vec::new(),
         };
@@ -346,6 +361,64 @@ impl<'a> RenderCx<'a> {
             out.push(placeholder().into_any_element());
         }
         out
+    }
+
+    /// Where in `items` (the evaluated list prop `prop` of `el`) children the reply has written
+    /// but not yet defined go: index `i` is before `items[i]`, and a run of them shares one slot.
+    ///
+    /// The parser leaves no hole for a reference to a statement that hasn't streamed in, or for
+    /// a component dropped while a required prop is such a reference; it just shortens the list.
+    /// So the list as written (`planner = Card([plannerHead, plannerTags, …])`) is walked beside
+    /// the evaluated one. Only for an element written as its own statement: an inline one has no
+    /// source to look up, and its children simply append as they arrive.
+    fn waiting_slots(&self, el: &Element, prop: &str, items: &[Value]) -> Vec<usize> {
+        let mut slots = Vec::new();
+        if !self.streaming {
+            return slots;
+        }
+        let parsed = self.runtime.parsed();
+        let library = self.runtime.library();
+        let written = el
+            .statement
+            .as_ref()
+            .and_then(|s| match parsed.statements.get(s) {
+                Some(Statement::Value { expr: Node::Call(call), .. }) if call.name == el.name => Some(call),
+                _ => None,
+            })
+            .and_then(|call| {
+                let at = library.component(&el.name)?.params.iter().position(|p| p.name == prop)?;
+                match call.args.get(at)? {
+                    Node::List(written) => Some(written),
+                    _ => None,
+                }
+            });
+        let Some(written) = written else { return slots };
+        let is_component = |node: &Node| matches!(node, Node::Call(c) if library.component(&c.name).is_some());
+        let mut next = 0;
+        for node in written {
+            let arrived = match (node, items.get(next)) {
+                (_, None) => false,
+                (Node::Ref(name), Some(item)) => match parsed.statements.get(name) {
+                    None => false,
+                    // A component statement evaluates to an element carrying its name.
+                    Some(Statement::Value { expr, .. }) if is_component(expr) => {
+                        matches!(item, Value::Element(e) if e.statement.as_deref() == Some(name.as_str()))
+                    }
+                    // Anything else (an expression, a query result) always takes its slot.
+                    Some(_) => true,
+                },
+                (Node::Call(c), Some(item)) if is_component(node) => {
+                    matches!(item, Value::Element(e) if e.statement.is_none() && e.name == c.name)
+                }
+                (_, Some(_)) => true,
+            };
+            if arrived {
+                next += 1;
+            } else if slots.last() != Some(&next) {
+                slots.push(next);
+            }
+        }
+        slots
     }
 
     /// Prop `prop` of `el` rendered as one child, if it holds something.

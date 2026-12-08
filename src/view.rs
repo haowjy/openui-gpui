@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window, px};
+use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
 use openui_lang::runtime::{Effect, Event, Runtime, ToolError};
 use openui_lang::{Element, Library, Parsed, Problem, Stream, Value};
@@ -36,8 +36,6 @@ pub struct OpenUiView {
     /// The evaluated tree, worked out when the runtime changes rather than on every frame
     /// (animations re-render the view each frame).
     tree: Option<Element>,
-    /// References the page uses that haven't streamed in yet.
-    pending: usize,
     streaming: bool,
     /// Bumped by [`reset`](Self::reset): widget state and late tool answers from an earlier
     /// reply never reach the new one.
@@ -63,7 +61,6 @@ impl OpenUiView {
             tools: None,
             stream: Stream::new(),
             tree: None,
-            pending: 0,
             streaming: false,
             generation: 0,
             started: Instant::now(),
@@ -107,7 +104,6 @@ impl OpenUiView {
         self.stream = Stream::new();
         self.runtime = Runtime::new(self.library.clone());
         self.tree = None;
-        self.pending = 0;
         self.streaming = false;
         self.generation += 1;
         self.wake = None;
@@ -139,7 +135,6 @@ impl OpenUiView {
 
     fn load(&mut self, parsed: Parsed, complete: bool, cx: &mut Context<Self>) {
         self.streaming = !complete;
-        self.pending = parsed.unresolved.len();
         let effects = self.runtime.set_program(parsed, !complete);
         self.apply(effects, cx);
     }
@@ -203,14 +198,14 @@ impl Render for OpenUiView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let handle = RuntimeHandle::new(cx.weak_entity());
         let mut rcx = RenderCx::new(window, cx, &self.runtime, &self.registry, handle, self.streaming, self.generation);
-        let page = self.tree.as_ref().map(|root| rcx.render(root, "root"));
-        // What the page refers to but hasn't arrived yet holds a place at the end, so the
-        // reply visibly continues instead of stopping at what's resolved.
-        let pending = if self.streaming { self.pending.min(2) } else { 0 };
-        v_flex()
-            .w_full()
-            .gap_3()
-            .children(page)
-            .children((0..pending).map(|i| if i == 0 { placeholder() } else { placeholder().w(px(240.)) }))
+        // What the page refers to but hasn't arrived yet holds its place inside its container
+        // (`RenderCx::children`); before there is a page at all, one skeleton shows the reply
+        // has started.
+        let page = match &self.tree {
+            Some(root) => rcx.render(root, "root"),
+            None if self.streaming => placeholder().into_any_element(),
+            None => gpui::Empty.into_any_element(),
+        };
+        v_flex().w_full().gap_3().child(page)
     }
 }
