@@ -98,6 +98,7 @@ fn main() -> Result<()> {
     if o.dark {
         cx.update(|cx| gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx));
     }
+    cx.update(|cx| cx.set_http_client(Arc::new(common::UreqClient)));
     if let Some(font) = &o.font {
         cx.update(|cx| gpui_component::Theme::global_mut(cx).font_family = font.clone().into());
     }
