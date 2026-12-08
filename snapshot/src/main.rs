@@ -11,7 +11,9 @@
 //! (UI font family: the headless text system can't pick weights from a variable font, so a
 //! static family such as `Fira Sans` shows bold where the system font wouldn't), `--dark` (the dark
 //! theme; files get a `-dark` suffix).
-//! At 100% the stream is finished and queries are answered by the fixture's mock tools.
+//! Each fixture streams through one window, shot at each percentage in order, so widget state
+//! carries between shots as it does live. At 100% the stream is finished and queries are
+//! answered by the fixture's mock tools.
 
 #[path = "../../examples/common/mod.rs"]
 mod common;
@@ -78,6 +80,8 @@ fn options() -> Result<Options> {
             _ => o.fixtures.push(arg),
         }
     }
+    o.at.sort_unstable();
+    o.at.dedup();
     Ok(o)
 }
 
@@ -104,35 +108,52 @@ fn main() -> Result<()> {
     }
 
     for fixture in &fixtures {
+        // One window per fixture, streamed through the percentages in order, so widget state
+        // (an open tab, a typed field) carries from one shot to the next as it does live.
+        let tools = fixture.tools.clone();
+        let mut view = None;
+        let window = cx.open_window(size(px(o.width), px(o.height)), |window, cx| {
+            let v = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
+            view = Some(v.clone());
+            let page = cx.new(|_| Page { view: v });
+            cx.new(|cx| Root::new(page, window, cx))
+        })?;
+        let view = view.context("open_window built the page")?;
+        let mut pushed = 0;
         for &percent in &o.at {
-            let end = common::prefix_len(&fixture.source, percent);
+            let end = common::prefix_len(&fixture.source, percent).max(pushed);
             let complete = end == fixture.source.len();
-            let tools = fixture.tools.clone();
-            let window = cx.open_window(size(px(o.width), px(o.height)), |window, cx| {
-                let view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
-                // Arrive the way a reply does, a chunk at a time.
+            // Arrive the way a reply does, a chunk at a time.
+            cx.update(|cx| {
                 view.update(cx, |view, cx| {
-                    for chunk in common::chunks(&fixture.source[..end]) {
+                    for chunk in common::chunks(&fixture.source[pushed..end]) {
                         view.push_chunk(chunk, cx);
                     }
                     if complete {
                         view.finish(cx);
                     }
-                });
-                let page = cx.new(|_| Page { view });
-                cx.new(|cx| Root::new(page, window, cx))
-            })?;
+                })
+            });
+            pushed = end;
             cx.run_until_parked();
-            // Let streamed text finish fading in (it fades on the wall clock), then redraw.
-            std::thread::sleep(Duration::from_millis(400));
-            cx.update_window(window.into(), |_, window, _| window.refresh())?;
-            cx.run_until_parked();
+            // Streamed text fades in on the wall clock; gpui-component animations (a tab indicator
+            // sliding to its tab) run on the executor's simulated clock. Both advance only when a
+            // frame is drawn, so step both clocks and draw until they settle.
+            for _ in 0..8 {
+                std::thread::sleep(Duration::from_millis(100));
+                cx.advance_clock(Duration::from_millis(100));
+                cx.update_window(window.into(), |_, window, _| window.refresh())?;
+                cx.run_until_parked();
+            }
             let image = cx.capture_screenshot(window.into())?;
             let path = o.out.join(format!("{}-{percent:03}{}.png", fixture.name, if o.dark { "-dark" } else { "" }));
             image.save(&path)?;
             println!("{}", path.display());
-            cx.update_window(window.into(), |_, window, _| window.remove_window())?;
+            if complete {
+                break;
+            }
         }
+        cx.update_window(window.into(), |_, window, _| window.remove_window())?;
     }
     Ok(())
 }
