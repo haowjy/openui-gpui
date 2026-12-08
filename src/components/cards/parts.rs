@@ -5,8 +5,8 @@
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, Div, FontFeatures, FontWeight, Hsla, IntoElement as _, ObjectFit, ParentElement as _, SharedString,
-    Styled as _, StyledImage as _, div, img, prelude::FluentBuilder as _, px,
+    AnyElement, Div, FontFeatures, FontWeight, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _,
+    div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use openui_lang::{Element, Value};
@@ -143,17 +143,9 @@ fn icon_text(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 /// An image that waits for its whole URL (a streaming URL would fetch every prefix of itself),
 /// over a muted backdrop that holds its place.
 pub(super) fn picture(src: Option<&str>, partial: bool, rcx: &RenderCx) -> Div {
-    let theme = rcx.cx.theme();
-    let frame = div().overflow_hidden().bg(theme.muted);
-    match src.filter(|s| !s.is_empty() && !(partial && rcx.streaming())) {
-        Some(src) => frame.child(
-            img(src.to_string())
-                .size_full()
-                .object_fit(ObjectFit::Cover)
-                .with_loading(|| placeholder().size_full().into_any_element())
-                .with_fallback(|| div().into_any_element()),
-        ),
-        None => frame,
+    match src.filter(|s| !s.is_empty()) {
+        Some(src) => crate::components::data::media::picture(src, !(partial && rcx.streaming()), None, rcx),
+        None => div().overflow_hidden().bg(rcx.cx.theme().muted),
     }
 }
 

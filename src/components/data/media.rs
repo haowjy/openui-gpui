@@ -23,7 +23,7 @@ pub(super) fn register(registry: &mut Registry) {
 /// An image filling its box, with a pulsing placeholder while it loads and `alt` (or nothing)
 /// if it can't. `ready` is false while the URL may still be streaming in: every prefix of it
 /// would be fetched otherwise.
-pub(super) fn picture(src: &str, ready: bool, alt: Option<SharedString>, rcx: &RenderCx) -> Div {
+pub(crate) fn picture(src: &str, ready: bool, alt: Option<SharedString>, rcx: &RenderCx) -> Div {
     picture_fit(src, ready, alt, ObjectFit::Cover, rcx)
 }
 
@@ -131,9 +131,10 @@ fn image_gallery(el: &Element, rcx: &mut RenderCx) -> AnyElement {
                 .rounded(radius)
                 .overflow_hidden()
                 .cursor_pointer()
-                .on_click(move |_, _, cx| {
+                .on_click(move |_, window, cx| {
                     state.update(cx, |g, cx| {
                         g.preview = Some(i);
+                        window.focus(&g.focus, cx);
                         cx.notify();
                     })
                 })
@@ -148,9 +149,10 @@ fn image_gallery(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         let state = state.clone();
         div().absolute().bottom(px(6.)).right(px(6.)).child(
             Button::new(rcx.id("all")).primary().small().label(format!("Show all {}", images.len())).on_click(
-                move |_, _, cx| {
+                move |_, window, cx| {
                     state.update(cx, |g, cx| {
                         g.preview = Some(0);
+                        window.focus(&g.focus, cx);
                         cx.notify();
                     })
                 },
@@ -251,12 +253,12 @@ fn preview(images: &[Picture], index: usize, state: &gpui::Entity<Gallery>, rcx:
                 .on_click(select(index.saturating_sub(1))),
         )
         .child(
-            div().flex_1().h_full().min_w_0().rounded(radius).overflow_hidden().child(
-                img(image.src.clone())
-                    .size_full()
-                    .object_fit(ObjectFit::Contain)
-                    .with_loading(|| placeholder().size_full().into_any_element()),
-            ),
+            picture_fit(&image.src, true, image.alt.clone(), ObjectFit::Contain, rcx)
+                .flex_1()
+                .h_full()
+                .min_w_0()
+                .rounded(radius)
+                .bg(gpui::transparent_black()),
         )
         .child(
             Button::new(rcx.id("next"))

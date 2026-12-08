@@ -4,7 +4,7 @@
 
 mod editable;
 mod lists;
-mod media;
+pub(crate) mod media;
 mod modal;
 mod table;
 
