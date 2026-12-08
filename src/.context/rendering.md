@@ -1,0 +1,94 @@
+# Rendering: how a component gets drawn
+
+How `openui-gpui` turns an OpenUI Lang reply into GPUI elements, and the rules a render function
+follows. Read this before adding a component group.
+
+## The pipeline
+
+`OpenUiView` (`src/view.rs`) owns an `openui_lang::Stream` and `Runtime`. Every chunk re-parses
+the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
+(`Runtime::tree`) once, not per frame: skeletons and the text fade animate, so the view
+re-renders every frame while they show. `render` walks that tree through the `Registry`
+(`src/render.rs`): component name → `Fn(&Element, &mut RenderCx) -> AnyElement`.
+
+The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
+`Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
+the host (`EventEmitter<openui_lang::runtime::Event>`, re-exported as `ActionEvent`).
+
+## Element keys and widget state
+
+The tree is rebuilt on every chunk, so widgets can't be matched by object identity. Each element
+gets an `ElementKey`:
+
+- an element written as its own statement (`nameField = FormControl(...)`) is keyed by the
+  statement name, `nameField`;
+- an inline element by its parent's key plus the prop and index it sits in:
+  `root.children.2`, `tabs.items.0`;
+- a key seen twice in one frame (one statement used in two places) gets `#2`, `#3`, … in
+  render order.
+
+Statement names are what a model writes once and never changes, so these keys hold while the
+reply streams, even when siblings appear above an element or a ternary swaps a branch.
+
+Widget state (a tab selection, an `InputState`, a dismiss timer) lives in GPUI keyed element
+state: `rcx.use_state(|window, cx| init)` returns an `Entity<S>` keyed by the element's key.
+GPUI keeps it while the element renders in consecutive frames and drops it the first frame it
+doesn't, so nothing needs collecting by hand. Updating the entity (`cx.notify()`) re-renders
+the page. `OpenUiView::reset` bumps a generation that is part of the key, so a new reply never
+inherits the last one's widgets.
+
+**Consequence for stateful widgets:** a widget that stops rendering (inside a closed accordion
+section or an unselected tab) loses its widget state. Keep the value the page depends on in the
+runtime (`RuntimeHandle::set_field` / `write`), and initialise the widget from it
+(`rcx.runtime().field(form, name)`, `rcx.bound(el, prop)`). Widget state is view state only:
+cursor, focus, scroll, which tab is open.
+
+Use `rcx.key()` (or `rcx.id("part")` for sub-parts) as the GPUI `ElementId` of stateful
+gpui-component elements (`Button::new`, `TabBar::new`, `TextView::markdown`).
+
+## Writing a render function
+
+```rust
+fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
+    let props = Props::of(el);
+    let Some(title) = props.text("title") else { return placeholder().into_any_element() };
+    // ...
+}
+```
+
+- **Read props through `Props`.** Mid-stream any prop can be missing, null, half a string, or
+  a number where text is expected; `Props` reads those as `None` instead of failing. Never
+  `unwrap` a prop or index a list.
+- **Partial data draws what it has.** The parser closes unfinished strings, so
+  `TextContent("Hel` arrives as text `"Hel"` and grows. Show it. Where a required prop has
+  nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. An element
+  missing a required prop entirely never reaches you: the parser drops it until it has one.
+- **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop (and holds
+  a placeholder while a partial element has none yet); `rcx.child(el, "prop")` one element;
+  `rcx.render(child_el, "slot")` a sub-element you picked out yourself. For a sub-element you
+  draw yourself instead of dispatching (`TabItem` inside `Tabs`), wrap the work in
+  `rcx.enter(item, "items.3", |rcx| ...)` so its children are keyed under it.
+- **Actions run through the runtime.** `rcx.on_action(label, props.plan("action"))` gives a
+  click handler that runs the plan (or, with none, sends the label to the assistant) in the
+  enclosing form. Disable buttons while `rcx.streaming()`, as OpenUI's React renderer does.
+- **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(name)`; read its value
+  with `rcx.bound(el, "prop")`, write with `rcx.handle().write(name, value, cx)`.
+- **Forms.** `rcx.with_form(Some(name), |rcx| ...)` scopes controls to a form; controls read
+  `rcx.form()` and report with `RuntimeHandle::set_field(form, component, name, value, cx)`.
+- **Layout flow.** Containers that lay children out in a row call
+  `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
+  (like `Card`) reads `rcx.flow()`.
+- **Text.** Use `components::markdown(rcx, "part", text)` for prose: it is selectable and fades
+  in word by word while streaming. Colours come from `rcx.cx.theme()`.
+
+## Adding a component group
+
+One module per group in `src/components/`, with `pub(crate) fn register(registry: &mut
+Registry)`, and one line in `register_standard` (`src/components/mod.rs`). Match the React
+renderer's props and defaults: each component's `schema.ts` and `index.tsx` are in OpenUI's
+`packages/react-ui/src/genui-lib/<Component>/`. Shared helpers already here: `layout::flex` and
+`layout::gap` (Stack/Card flex props and spacing scale), `icon::icon_of` / `lucide_icon`
+(Lucide icons with OpenUI's category fallback), `components::markdown`.
+
+Add a fixture (`fixtures/<name>.oui`, plus `<name>.tools.json` for its queries) that uses the
+group: the demo lists it, the snapshot harness renders it, and the every-prefix test streams it.

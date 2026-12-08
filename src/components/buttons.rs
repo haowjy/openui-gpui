@@ -1,0 +1,67 @@
+//! Buttons: `Button`, `Buttons`, `IconButton`. A click runs the button's action plan through
+//! the runtime, or with none sends its label to the assistant. Buttons stay disabled while
+//! the reply streams, as in OpenUI's React renderer.
+
+use gpui::{AnyElement, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui_component::{
+    Disableable as _, Sizable as _, Size,
+    button::{Button, ButtonRounded, ButtonVariants as _},
+    h_flex, v_flex,
+};
+use openui_lang::Element;
+
+use super::icon::icon_of;
+use crate::render::{Props, Registry, RenderCx, placeholder};
+
+pub(crate) fn register(registry: &mut Registry) {
+    registry.register("Button", button).register("Buttons", buttons).register("IconButton", icon_button);
+}
+
+/// OpenUI's variant and size on a gpui-component button.
+fn styled(button: Button, props: Props, default_variant: &str) -> Button {
+    let button = match (props.str("type"), props.str("variant").unwrap_or(default_variant)) {
+        (Some("destructive"), "primary") => button.danger(),
+        (Some("destructive"), _) => button.danger().outline(),
+        (_, "primary") => button.primary(),
+        (_, "tertiary" | "ghost") => button.ghost(),
+        _ => button.outline(),
+    };
+    button.with_size(match props.str("size") {
+        Some("extra-small") => Size::XSmall,
+        Some("small") => Size::Small,
+        Some("large") => Size::Large,
+        _ => Size::Medium,
+    })
+}
+
+fn button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
+    let props = Props::of(el);
+    let Some(label) = props.text("label") else { return placeholder().into_any_element() };
+    styled(Button::new(rcx.key()), props, "primary")
+        .label(label.clone())
+        .disabled(rcx.streaming())
+        .on_click(rcx.on_action(label, props.plan("action")))
+        .into_any_element()
+}
+
+fn buttons(el: &Element, rcx: &mut RenderCx) -> AnyElement {
+    let column = Props::of(el).str("direction") == Some("column");
+    let children = rcx.children(el, "buttons");
+    let group = if column { v_flex().items_start() } else { h_flex().flex_wrap() };
+    group.gap_2().children(children).into_any_element()
+}
+
+fn icon_button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
+    let props = Props::of(el);
+    let name = props.text("name").unwrap_or_default();
+    let icon = props.element("icon").and_then(|icon| icon_of(icon, rcx.cx));
+    let Some(icon) = icon else { return div().size_8().into_any_element() };
+    let button = styled(Button::new(rcx.key()), props, "secondary")
+        .icon(icon)
+        .tooltip(name.clone())
+        .disabled(rcx.streaming())
+        .on_click(rcx.on_action(name, props.plan("action")));
+    let button =
+        if props.str("shape") == Some("circle") { button.rounded(ButtonRounded::Size(gpui::px(999.))) } else { button };
+    button.into_any_element()
+}
