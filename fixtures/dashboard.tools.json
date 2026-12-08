@@ -1,0 +1,3 @@
+{
+  "get_service_stats": { "open": 3, "openDelta": "+2 since yesterday", "p95": "412 ms", "errorRate": "0.8%", "deploys": 7 }
+}
