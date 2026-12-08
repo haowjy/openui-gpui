@@ -90,7 +90,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
   (like `Card`) reads `rcx.flow()`.
 - **Loading data.** `rcx.queries_loading()` is true while a `Query` fetches: hold a skeleton
-  rather than showing "no rows" (OpenUI's `useIsQueryLoading`).
+  rather than showing "no rows" (OpenUI's `useIsQueryLoading`). Gate every loading state on
+  `rcx.streaming() || rcx.queries_loading()`, never on `el.partial` alone: a reply cut off
+  mid-statement (a length limit) leaves its elements `partial` after it ends, and what they
+  wait for never comes. Once nothing can arrive, show the component's empty state; the host
+  says the reply was cut off (the chat example does, under the turn).
 - **Overlays.** A dialog whose content is OpenUI children (`Modal`, the gallery preview) is drawn
   in the page's own render pass with `data::modal::overlay`, not gpui-component's window dialog
   layer: that layer builds content outside the render pass, where keys, form scope and the

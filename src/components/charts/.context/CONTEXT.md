@@ -26,7 +26,8 @@ the whole plot and squeezed bars when there were many categories.
 - Value axes use "nice" ticks and the domain is the first..last tick, so the scale moves only
   when data crosses a tick.
 - With nothing to plot, a chart shows a skeleton its finished size while the reply streams or a
-  query is in flight (`awaiting_data`), else "No data to chart".
+  query is in flight (`no_data`), else "No data to chart" — also after a reply cut off
+  mid-statement, whose elements stay `partial` once it ends.
 - Tabular data (`AreaChart(q.columns, q.results)`, rows as arrays) reaches the renderer only
   from a query: the parser filters literal arrays out of a `Series[]` prop.
 

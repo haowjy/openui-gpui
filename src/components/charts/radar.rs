@@ -28,7 +28,7 @@ fn radar_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let n = table.len();
     let side = RADIUS * 2.;
     if n == 0 {
-        return no_data(el, rcx, side + PAD_Y * 2.);
+        return no_data(rcx, side + PAD_Y * 2.);
     }
     let ink = Ink::of(rcx.cx);
     let scale =

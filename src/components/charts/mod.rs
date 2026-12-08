@@ -17,7 +17,7 @@ mod scatter;
 
 use gpui::{AnyElement, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px, relative, rgb};
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
-use openui_lang::{Element, Value, js};
+use openui_lang::{Value, js};
 
 use crate::render::{Props, Registry, RenderCx};
 
@@ -286,16 +286,11 @@ impl Ink {
     }
 }
 
-/// Whether more data may still come: the reply is streaming, or a query is fetching.
-pub(super) fn awaiting_data(el: &Element, rcx: &RenderCx) -> bool {
-    let runtime = rcx.runtime();
-    el.partial || rcx.streaming() || runtime.parsed().queries.iter().any(|q| runtime.query_status(&q.id).0)
-}
-
-/// What a chart with nothing to plot shows: a placeholder its height while data may still come,
-/// else a quiet note.
-pub(super) fn no_data(el: &Element, rcx: &RenderCx, height: f32) -> AnyElement {
-    if awaiting_data(el, rcx) {
+/// What a chart with nothing to plot shows: a placeholder its height while data may still come
+/// (the reply is streaming or a query is fetching), else a quiet note. Not `el.partial`: a reply
+/// cut off mid-statement stays partial after it ends, and its data will never come.
+pub(super) fn no_data(rcx: &RenderCx, height: f32) -> AnyElement {
+    if rcx.streaming() || rcx.queries_loading() {
         return Skeleton::new().w_full().h(px(height)).rounded_md().into_any_element();
     }
     let ink = Ink::of(rcx.cx);

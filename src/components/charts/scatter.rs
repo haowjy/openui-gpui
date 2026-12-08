@@ -56,7 +56,7 @@ fn scatter_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let sets = datasets(props);
     let all = || sets.iter().flat_map(|s| s.points.iter());
     if all().next().is_none() {
-        return no_data(el, rcx, HEIGHT + 48.);
+        return no_data(rcx, HEIGHT + 48.);
     }
     let extent = |f: fn(&(f64, f64, Option<f64>)) -> f64| {
         all().map(f).fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)))

@@ -47,7 +47,7 @@ fn pie_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let semi = props.str("appearance") == Some("semiCircular");
     let height = if semi { DIAMETER / 2. + 8. } else { DIAMETER };
     if slices.is_empty() {
-        return no_data(el, rcx, height);
+        return no_data(rcx, height);
     }
     let donut = props.str("variant") == Some("donut");
     let (start, sweep) = if semi { (-PI / 2., PI) } else { (0., TAU) };
@@ -111,7 +111,7 @@ fn radial_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let slices = Slices::of(props);
     if slices.is_empty() {
-        return no_data(el, rcx, DIAMETER);
+        return no_data(rcx, DIAMETER);
     }
     let max = slices.0.iter().filter_map(|(_, v)| *v).fold(0f64, f64::max);
     let track = Ink::of(rcx.cx).track;
@@ -156,7 +156,7 @@ fn single_stacked_bar(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let slices = Slices::of(props);
     if slices.is_empty() {
-        return no_data(el, rcx, 24.);
+        return no_data(rcx, 24.);
     }
     let total = slices.total();
     let track = Ink::of(rcx.cx).track;

@@ -74,7 +74,7 @@ fn bar_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let height = plot_height(props, DEFAULT_HEIGHT);
     let n = table.len();
     if n == 0 {
-        return no_data(el, rcx, height + AXIS_AND_LEGEND);
+        return no_data(rcx, height + AXIS_AND_LEGEND);
     }
     let stacked = props.str("variant") == Some("stacked");
     let ink = Ink::of(rcx.cx);
@@ -148,7 +148,7 @@ fn horizontal_bar_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let table = Table::of(props);
     let n = table.len();
     if n == 0 {
-        return no_data(el, rcx, DEFAULT_HEIGHT + AXIS_AND_LEGEND);
+        return no_data(rcx, DEFAULT_HEIGHT + AXIS_AND_LEGEND);
     }
     let stacked = props.str("variant") == Some("stacked");
     let ink = Ink::of(rcx.cx);
@@ -257,7 +257,7 @@ fn point_chart(el: &Element, rcx: &mut RenderCx, fill: Fill) -> AnyElement {
     let height = plot_height(props, DEFAULT_HEIGHT);
     let n = table.len();
     if n == 0 {
-        return no_data(el, rcx, height + AXIS_AND_LEGEND);
+        return no_data(rcx, height + AXIS_AND_LEGEND);
     }
     let curve = match props.str("variant") {
         Some("linear") => Curve::Linear,

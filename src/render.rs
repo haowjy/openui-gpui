@@ -464,7 +464,7 @@ fn unknown(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         .text_xs()
         .text_color(theme.muted_foreground)
         .child(format!("{} isn't supported", el.name))
-        .when(el.partial, |this| this.opacity(0.6))
+        .when(el.partial && rcx.streaming, |this| this.opacity(0.6))
         .into_any_element()
 }
 
