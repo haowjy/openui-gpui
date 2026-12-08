@@ -1,0 +1,17 @@
+root = Stack([header, contracts, note])
+header = InlineHeader("Vendor contracts — 2027 renewals", "Click a cell to edit. Save sends your changes back for review.")
+contracts = EditableTable("contracts", [colVendor, colCost, colRenewal, colStatus, colSite], [r1, r2, r3, r4, r5])
+colVendor = { type: "text", key: "vendor", header: "Vendor", width: 160 }
+colCost = { type: "number", key: "cost", header: "Annual cost ($)", width: 130 }
+colRenewal = { type: "date-single", key: "renewal", header: "Renewal", width: 130 }
+colStatus = { type: "select", key: "status", header: "Decision", width: 150, options: [optRenew, optRenegotiate, optCancel] }
+optRenew = { value: "renew", label: "Renew" }
+optRenegotiate = { value: "renegotiate", label: "Renegotiate" }
+optCancel = { value: "cancel", label: "Cancel" }
+colSite = { type: "url", key: "site", header: "Contract", width: 200 }
+r1 = { id: "v1", values: ["Datadog", 48000, "2027-02-01", "renegotiate", "https://contracts.example.com/datadog"] }
+r2 = { id: "v2", values: ["Figma", 14400, "2027-03-15", "renew", "https://contracts.example.com/figma"] }
+r3 = { id: "v3", values: ["Zendesk", 22800, "2027-01-20", "cancel", "https://contracts.example.com/zendesk"] }
+r4 = { id: "v4", values: ["GitHub", 31200, "2027-04-30", "renew", "https://contracts.example.com/github"] }
+r5 = { id: "v5", values: ["Notion", 9600, "2027-06-01", "renegotiate", "https://contracts.example.com/notion"] }
+note = TextCallout("info", "Budget", "Renewals above **$25,000** need finance sign-off before the renewal date.")

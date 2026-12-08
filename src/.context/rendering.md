@@ -78,6 +78,15 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 - **Layout flow.** Containers that lay children out in a row call
   `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
   (like `Card`) reads `rcx.flow()`.
+- **Loading data.** `rcx.queries_loading()` is true while a `Query` fetches: hold a skeleton
+  rather than showing "no rows" (OpenUI's `useIsQueryLoading`).
+- **Overlays.** A dialog whose content is OpenUI children (`Modal`, the gallery preview) is drawn
+  in the page's own render pass with `data::modal::overlay`, not gpui-component's window dialog
+  layer: that layer builds content outside the render pass, where keys, form scope and the
+  runtime aren't reachable.
+- **Images.** In normal flow `img(...)` takes its height from the picture's aspect ratio and
+  ignores a percentage height, so put it `absolute().inset_0()` in a sized frame
+  (`data::media::picture`).
 - **Text.** Use `components::markdown(rcx, "part", text)` for prose: it is selectable and fades
   in word by word while streaming. Colours come from `rcx.cx.theme()`.
 
