@@ -236,6 +236,13 @@ impl<'a> RenderCx<'a> {
         self.runtime.parsed().queries.iter().any(|q| self.runtime.query_status(&q.id).0)
     }
 
+    /// Content may still arrive (the reply is streaming or a query is in flight). Gate
+    /// placeholders on this rather than `el.partial` alone so a cut-off reply or empty query
+    /// stops pulsing once nothing more can arrive.
+    pub fn loading(&self) -> bool {
+        self.streaming || self.queries_loading()
+    }
+
     pub fn handle(&self) -> RuntimeHandle {
         self.handle.clone()
     }

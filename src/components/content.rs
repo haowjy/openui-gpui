@@ -74,8 +74,8 @@ fn card_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 fn text_content(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     // Text worked out from data not yet arrived (`"" + stats.open`) is empty mid-stream.
-    let Some(text) = props.text("text").filter(|t| !t.is_empty() || !rcx.streaming()) else {
-        return placeholder().into_any_element();
+    let Some(text) = props.text("text").filter(|t| !t.is_empty() || !rcx.loading()) else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
     };
     let body = markdown(rcx, "text", text);
     div()
@@ -93,7 +93,9 @@ fn text_content(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn markdown_renderer(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let Some(text) = props.text("textMarkdown") else { return placeholder().into_any_element() };
+    let Some(text) = props.text("textMarkdown") else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let body = markdown(rcx, "markdown", text);
     surface(Some(props.str("variant").unwrap_or("clear")), rcx).child(body).into_any_element()
 }
@@ -168,7 +170,9 @@ fn text_callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn code_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let Some(code) = props.text("codeString") else { return placeholder().into_any_element() };
+    let Some(code) = props.text("codeString") else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let language = props.str("language").unwrap_or_default();
     // A fence longer than any backtick run in the code, so the code can't close it.
     let longest = code.split(|c| c != '`').map(str::len).max().unwrap_or(0);

@@ -271,7 +271,9 @@ fn form_control(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let required = input.is_some_and(|i| rules_of(i).iter().any(|r| r.kind == "required"));
     let error = field.zip(rcx.form_validation()).and_then(|(f, v)| v.read(rcx.cx).error(&f));
     let label = props.text("label").map(|text| label_text(text, required, rcx.cx));
-    let control = rcx.child(el, "input").unwrap_or_else(|| placeholder().into_any_element());
+    let control = rcx.child(el, "input").unwrap_or_else(|| {
+        if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() }
+    });
     let theme = rcx.cx.theme();
     let note = match (error, props.text("hint")) {
         (Some(error), _) => Some(
@@ -289,7 +291,9 @@ fn form_control(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 }
 
 fn label(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let Some(text) = Props::of(el).text("text") else { return placeholder().into_any_element() };
+    let Some(text) = Props::of(el).text("text") else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     label_text(text, false, rcx.cx).into_any_element()
 }
 

@@ -37,7 +37,9 @@ fn styled(button: Button, props: Props, default_variant: &str) -> Button {
 
 fn button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let Some(label) = props.text("label") else { return placeholder().into_any_element() };
+    let Some(label) = props.text("label") else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let plan = props.plan("action");
     // A primary button that submits its form shows the form's errors instead while any field
     // is invalid.

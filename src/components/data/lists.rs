@@ -60,7 +60,11 @@ fn pill(
 fn tag(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let Some(text) = props.text("text").filter(|t| !t.is_empty()) else {
-        return placeholder().w(px(56.)).h(px(22.)).into_any_element();
+        return if rcx.loading() {
+            placeholder().w(px(56.)).h(px(22.)).into_any_element()
+        } else {
+            gpui::Empty.into_any_element()
+        };
     };
     let icon = props.element("icon").and_then(|icon| icon_of(icon, rcx.cx));
     // Wrapped so a column's stretch widens the wrapper, not the pill.

@@ -55,7 +55,9 @@ fn metric_tone(props: Props, subtext: &str, rcx: &RenderCx) -> Option<Hsla> {
 /// the block's width so a parent's `text_right` aligns them (snippet card values).
 fn text_line(el: &Element, rcx: &mut RenderCx, weight: FontWeight) -> AnyElement {
     let props = Props::of(el);
-    let Some(value) = props.text("value") else { return placeholder().into_any_element() };
+    let Some(value) = props.text("value") else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let (primary, secondary) = match props.str("size") {
         Some("xs") => (14., 14.),
         Some("md") => (16., 16.),
@@ -204,7 +206,9 @@ fn metric_value(props: Props) -> Option<Div> {
 
 fn metric_inline(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let Some(value) = metric_value(props) else { return placeholder().into_any_element() };
+    let Some(value) = metric_value(props) else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let muted = rcx.cx.theme().muted_foreground;
     h_flex()
         .w_full()
@@ -219,7 +223,9 @@ fn metric_inline(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn metric_strikethrough(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let Some(value) = metric_value(props) else { return placeholder().into_any_element() };
+    let Some(value) = metric_value(props) else {
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
     let muted = rcx.cx.theme().muted_foreground;
     let previous =
         props.text("previousValue").map(|p| tabular(line(p, 14., FontWeight::NORMAL)).text_color(muted).line_through());

@@ -290,7 +290,7 @@ impl Ink {
 /// (the reply is streaming or a query is fetching), else a quiet note. Not `el.partial`: a reply
 /// cut off mid-statement stays partial after it ends, and its data will never come.
 pub(super) fn no_data(rcx: &RenderCx, height: f32) -> AnyElement {
-    if rcx.streaming() || rcx.queries_loading() {
+    if rcx.loading() {
         return Skeleton::new().w_full().h(px(height)).rounded_md().into_any_element();
     }
     let ink = Ink::of(rcx.cx);

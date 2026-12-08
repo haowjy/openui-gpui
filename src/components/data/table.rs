@@ -89,7 +89,7 @@ fn table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     }
     let rows = columns.iter().map(|c| c.data.len()).max().unwrap_or(0);
     // Rows still to come (the reply or a query is on its way): hold their place.
-    let loading = rows == 0 && (rcx.streaming() || rcx.queries_loading());
+    let loading = rows == 0 && rcx.loading();
     let pages = rows.div_ceil(PAGE_SIZE).max(1);
     let page = rcx.use_state(|_, _| Page(0));
     let current = page.read(rcx.cx).0.min(pages - 1);
