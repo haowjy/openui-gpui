@@ -9,6 +9,7 @@ use crate::render::{Registry, RenderCx};
 
 pub(crate) mod buttons;
 pub(crate) mod cards;
+pub(crate) mod charts;
 pub(crate) mod content;
 pub(crate) mod icon;
 pub(crate) mod layout;
@@ -19,6 +20,7 @@ pub(crate) fn register_standard(registry: &mut Registry) {
     buttons::register(registry);
     cards::register(registry);
     icon::register(registry);
+    charts::register(registry);
 }
 
 /// Markdown text that fades in as it streams, keyed under the element being rendered.
