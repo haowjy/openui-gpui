@@ -1,0 +1,13 @@
+# openui-gpui
+
+A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component (entry in the Burn
+The Chat Renderer track: judged on spec coverage, streaming, code quality).
+
+- Parsing and the runtime come from the `openui-lang` crate; don't fork it.
+- GPUI is `gpui-pre` =0.3.16 (renamed `gpui`), the version gpui-component 0.13 builds on.
+- How rendering works, element keys and widget state, and how to add a component group:
+  `src/.context/rendering.md`.
+- `fixtures/*.oui` are recorded replies; every one is streamed character by character by
+  `tests/stream_prefixes.rs`, listed in the demo, and rendered by `cargo run -p snapshot`.
+- Look at the snapshot PNGs after changing a renderer. Pass `--font "Fira Sans"` where the
+  system UI font is variable: the headless text system can't pick bold from a variable font.

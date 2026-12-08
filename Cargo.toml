@@ -23,3 +23,5 @@ gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] 
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 serde_json = "1"
 
+[workspace]
+members = ["snapshot"]
