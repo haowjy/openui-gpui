@@ -1,0 +1,23 @@
+{
+  "list_runs": {
+    "rows": [
+      { "id": "run-2291", "agent": "coder-1", "status": "running", "tokens": 128400, "minutes": 62, "started": "2026-12-08T09:40" },
+      { "id": "run-2290", "agent": "tester", "status": "failed", "tokens": 18200, "minutes": 9, "started": "2026-12-08T09:21" },
+      { "id": "run-2289", "agent": "reviewer", "status": "passed", "tokens": 35100, "minutes": 14, "started": "2026-12-08T08:58" },
+      { "id": "run-2288", "agent": "planner", "status": "running", "tokens": 41000, "minutes": 134, "started": "2026-12-08T07:28" },
+      { "id": "run-2287", "agent": "coder-1", "status": "passed", "tokens": 96800, "minutes": 48, "started": "2026-12-08T06:10" },
+      { "id": "run-2286", "agent": "tester", "status": "passed", "tokens": 12600, "minutes": 7, "started": "2026-12-08T05:52" }
+    ]
+  },
+  "token_usage": {
+    "rows": [
+      { "hour": "04:00", "input": 8200, "output": 2100 },
+      { "hour": "05:00", "input": 14800, "output": 3900 },
+      { "hour": "06:00", "input": 31200, "output": 9400 },
+      { "hour": "07:00", "input": 46500, "output": 12800 },
+      { "hour": "08:00", "input": 52100, "output": 15200 },
+      { "hour": "09:00", "input": 61800, "output": 19700 },
+      { "hour": "10:00", "input": 38400, "output": 11100 }
+    ]
+  }
+}

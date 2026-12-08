@@ -9,6 +9,9 @@ The Chat Renderer track: judged on spec coverage, streaming, code quality).
   `src/.context/rendering.md`.
 - `fixtures/*.oui` are recorded replies; every one is streamed character by character by
   `tests/stream_prefixes.rs`, listed in the demo, and rendered by `cargo run -p snapshot`.
+- `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
+  Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
+  server; never print or log the key.
 - Look at the snapshot PNGs after changing a renderer. Pass `--font "Fira Sans"` where the
   system UI font is variable: the headless text system can't pick bold from a variable font.
 - Remote images (`Image`, `ImageBlock`, `ImageGallery`, `ListItem` URLs) load only when the host

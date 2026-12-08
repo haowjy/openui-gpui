@@ -24,9 +24,11 @@ jiff = "1"
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 serde_json = "1"
-# examples/common: a small HTTP client so remote images load in the demo and snapshots.
+# examples/common: GPUI's HTTP client trait over ureq, so remote images load in the demo,
+# chat and snapshots. examples/chat: ureq again for the model's SSE stream on a worker thread,
+# with a futures channel back to the UI.
 http_client = { package = "gpui-pre-http-client", version = "=0.3.16" }
-ureq = "3"
+ureq = "3.3"
 futures = "0.3"
 anyhow = "1"
 

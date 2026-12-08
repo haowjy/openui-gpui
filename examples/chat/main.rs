@@ -1,0 +1,536 @@
+//! Live chat: type a request, and a real model's OpenUI Lang reply streams into an
+//! [`OpenUiView`] as it arrives. Buttons on a page that talk to the assistant (`@ToAssistant`,
+//! or a button with no action) send the next turn with the form's values; `@OpenUrl` opens the
+//! browser.
+//!
+//! ```sh
+//! THESYS_API_KEY=sk-th-… cargo run --example chat     # OpenUI Gateway, free Gemini model
+//! OPENAI_API_KEY=sk-… cargo run --example chat        # OpenAI
+//! OPENAI_BASE_URL=http://localhost:11434/v1 OPENUI_MODEL=qwen3 cargo run --example chat
+//! ```
+//!
+//! `OPENUI_MODEL` picks the model. With no key the window explains the setup; the offline demo
+//! (`cargo run --example demo`) needs none.
+
+mod llm;
+
+use futures::StreamExt as _;
+use gpui::{
+    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TaskExt as _, Window,
+    WindowBounds, WindowOptions, div, prelude::FluentBuilder as _, px, size,
+};
+use gpui_component::{
+    ActiveTheme as _, Disableable as _, IconName, Root, Sizable as _, StyledExt as _,
+    bubble::{Bubble, BubbleVariant},
+    button::{Button, ButtonVariants as _},
+    h_flex,
+    input::{Input, InputEvent, InputState},
+    message::MessageAlignment,
+    spinner::Spinner,
+    text::TextView,
+    v_flex,
+};
+use llm::{Delta, Endpoint, Role};
+use openui_gpui::{ActionEvent, OpenUiView};
+use openui_lang::{merge::merge, message};
+
+/// Requests to start from, on an empty chat.
+const SUGGESTIONS: [&str; 4] = [
+    "Compare the three cheapest EU cloud regions for a small Postgres database",
+    "A dashboard for my coding agents: status, recent runs, token use",
+    "Plan a 3-day trip to Kyoto with a day-by-day itinerary",
+    "A form to book a meeting room, then confirm the booking",
+];
+
+struct Chat {
+    /// `None`: no key or endpoint configured; the window shows the setup instead.
+    endpoint: Option<Endpoint>,
+    input: Entity<InputState>,
+    turns: Vec<Turn>,
+    /// Reads the streaming reply; dropping it stops the reply.
+    reading: Option<Task<()>>,
+    scroll: ScrollHandle,
+    _input_events: Subscription,
+}
+
+/// One request and the page that answers it.
+struct Turn {
+    /// The request as the person sees it.
+    asked: SharedString,
+    /// The user message sent to the model: for a button, its label with the form's values.
+    sent: String,
+    /// The reply as the model wrote it.
+    reply: String,
+    shape: Shape,
+    state: TurnState,
+    view: Entity<OpenUiView>,
+    _events: Subscription,
+}
+
+/// What the reply is, known from its first statement.
+enum Shape {
+    /// No statement has arrived yet.
+    Unknown,
+    /// A whole page (it starts with `root = …`).
+    Page,
+    /// Only changed statements: applied to the previous page with `openui_lang::merge`.
+    Edit { base: String },
+}
+
+enum TurnState {
+    Streaming,
+    Done { cut_off: bool },
+    Stopped,
+    Failed(SharedString),
+}
+
+impl Chat {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Chat {
+        let endpoint = Endpoint::from_env();
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Ask for a page…"));
+        let input_events = cx.subscribe_in(&input, window, |chat, input, event: &InputEvent, window, cx| {
+            if let InputEvent::PressEnter { .. } = event {
+                let text = input.read(cx).value().trim().to_string();
+                if !text.is_empty() && !chat.is_streaming() {
+                    input.update(cx, |input, cx| input.set_value("", window, cx));
+                    chat.send(text.clone(), text, cx);
+                }
+            }
+        });
+        input.update(cx, |input, cx| input.focus(window, cx));
+        Chat {
+            endpoint,
+            input,
+            turns: Vec::new(),
+            reading: None,
+            scroll: ScrollHandle::new(),
+            _input_events: input_events,
+        }
+    }
+
+    fn is_streaming(&self) -> bool {
+        self.reading.is_some()
+    }
+
+    /// Sends a new user turn (`sent` to the model, `asked` on screen) and streams the reply.
+    fn send(&mut self, asked: String, sent: String, cx: &mut Context<Self>) {
+        let Some(endpoint) = self.endpoint.clone() else { return };
+        self.stop(cx);
+        // The conversation so far: finished turns only, so a failed request isn't repeated.
+        let mut history: Vec<(Role, String)> = Vec::new();
+        for turn in self.turns.iter().filter(|t| matches!(t.state, TurnState::Done { .. })) {
+            history.push((Role::User, turn.sent.clone()));
+            history.push((Role::Assistant, turn.reply.clone()));
+        }
+        history.push((Role::User, sent.clone()));
+
+        let view = cx.new(OpenUiView::new);
+        let events = cx.subscribe(&view, |chat, _, event: &ActionEvent, cx| chat.on_action(event, cx));
+        self.turns.push(Turn {
+            asked: asked.into(),
+            sent,
+            reply: String::new(),
+            shape: Shape::Unknown,
+            state: TurnState::Streaming,
+            view,
+            _events: events,
+        });
+        self.scroll.scroll_to_bottom();
+
+        let mut deltas = llm::stream_reply(&endpoint, history);
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            while let Some(delta) = deltas.next().await {
+                let ended = !matches!(delta, Delta::Text(_));
+                let alive = this.update(cx, |chat, cx| chat.receive(delta, cx)).is_ok();
+                if ended || !alive {
+                    return;
+                }
+            }
+            // The worker ended without a last word: it only does that when it stopped listening.
+        }));
+        cx.notify();
+    }
+
+    fn receive(&mut self, delta: Delta, cx: &mut Context<Self>) {
+        // Follow the reply down while the person is at the bottom; leave them where they scrolled.
+        let following = self.scroll.offset().y <= -self.scroll.max_offset().y + px(48.);
+        let Some(turn) = self.turns.last_mut() else { return };
+        match delta {
+            Delta::Text(text) => turn.reply.push_str(&text),
+            Delta::Done { cut_off } => turn.state = TurnState::Done { cut_off },
+            Delta::Failed(message) => turn.state = TurnState::Failed(message.into()),
+        }
+        // Only a reply whose shape is still open can turn out to edit the previous page.
+        let base = match turn.shape {
+            Shape::Unknown => self.turns.iter().rev().skip(1).find_map(Turn::page_source),
+            _ => None,
+        };
+        let turn = self.turns.last_mut().expect("checked above");
+        turn.show(base, cx);
+        if !matches!(turn.state, TurnState::Streaming) {
+            self.reading = None;
+        }
+        if following {
+            self.scroll.scroll_to_bottom();
+        }
+        cx.notify();
+    }
+
+    /// Stops the reply that is streaming, keeping what arrived.
+    fn stop(&mut self, cx: &mut Context<Self>) {
+        if self.reading.take().is_none() {
+            return;
+        }
+        if let Some(turn) = self.turns.last_mut() {
+            turn.state = TurnState::Stopped;
+            turn.show(None, cx);
+        }
+        cx.notify();
+    }
+
+    fn on_action(&mut self, event: &ActionEvent, cx: &mut Context<Self>) {
+        match event.kind.as_str() {
+            "continue_conversation" => {
+                let asked =
+                    if event.message.is_empty() { "Submitted the form".to_string() } else { event.message.clone() };
+                self.send(asked, action_message(event), cx);
+            }
+            "open_url" => {
+                if let Some(url) = event.params.get("url").and_then(|u| u.as_str()) {
+                    cx.open_url(url);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Sends a failed turn's request again, in its place.
+    fn retry(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if ix < self.turns.len() && matches!(self.turns[ix].state, TurnState::Failed(_)) {
+            let turn = self.turns.remove(ix);
+            self.send(turn.asked.to_string(), turn.sent, cx);
+        }
+    }
+
+    fn new_chat(&mut self, cx: &mut Context<Self>) {
+        self.stop(cx);
+        self.turns.clear();
+        cx.notify();
+    }
+}
+
+impl Turn {
+    /// The page this turn shows, for a later reply that edits it.
+    fn page_source(&self) -> Option<String> {
+        let source = self.reply_content(false);
+        (matches!(self.state, TurnState::Done { .. }) && !source.is_empty()).then(|| match &self.shape {
+            Shape::Edit { base } => merge(base, &source),
+            _ => source,
+        })
+    }
+
+    /// The reply without the marker lines a stored OpenUI message may carry.
+    fn reply_content(&self, streaming: bool) -> String {
+        message::read(&self.reply, streaming).content
+    }
+
+    /// Hands the reply so far to the view. `base`: the previous page, should this reply edit it.
+    fn show(&mut self, base: Option<String>, cx: &mut App) {
+        let streaming = matches!(self.state, TurnState::Streaming);
+        let content = self.reply_content(streaming);
+        if let Shape::Unknown = self.shape
+            && let Some(first) = first_statement(&content)
+        {
+            self.shape = match base {
+                Some(base) if first != "root" => Shape::Edit { base },
+                _ => Shape::Page,
+            };
+        }
+        let source = match &self.shape {
+            // An unfinished line could be an open string that swallows the statements after it
+            // in the merged page; merge only whole lines until the reply ends.
+            Shape::Edit { base } if streaming => merge(base, &content[..content.rfind('\n').unwrap_or(0)]),
+            Shape::Edit { base } => merge(base, &content),
+            _ => content,
+        };
+        self.view.update(cx, |view, cx| view.set_source(&source, !streaming, cx));
+    }
+
+    /// The reply ended without a single statement: the model wrote prose.
+    fn is_prose(&self, cx: &App) -> bool {
+        !matches!(self.state, TurnState::Streaming)
+            && !self.reply.trim().is_empty()
+            && self.view.read(cx).runtime().parsed().statements.is_empty()
+    }
+}
+
+/// The name of the reply's first statement (`root` in `root = Stack(…)`), once it has arrived.
+fn first_statement(text: &str) -> Option<&str> {
+    let line = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("```") && !l.starts_with("//"))?;
+    let end = line.find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$')).unwrap_or(line.len());
+    let rest = line[end..].trim_start();
+    (end > 0 && rest.starts_with('=') && !rest.starts_with("==")).then(|| &line[..end])
+}
+
+/// The user turn for a button that talks to the assistant, as OpenUI's React chat writes it:
+/// the label, then a context block with what was clicked and the form's values.
+fn action_message(event: &ActionEvent) -> String {
+    let mut context = vec![serde_json::Value::from(format!("User clicked: {}", event.message))];
+    let action_context = event.params.get("context");
+    let has_form = matches!(&event.form_state, openui_gpui::Value::Map(m) if !m.is_empty());
+    if has_form || action_context.is_some() {
+        context.push(event.form_state.to_json());
+    }
+    if let Some(extra) = action_context {
+        context.push(extra.to_json());
+    }
+    let written = message::write(&event.message, Some(&context.into()), &Default::default(), false);
+    if event.message.is_empty() {
+        // No label: the message is the context block alone.
+        written.split_once('\n').map_or(written.clone(), |(_, rest)| rest.to_string())
+    } else {
+        written
+    }
+}
+
+impl Render for Chat {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = match (&self.endpoint, self.turns.is_empty()) {
+            (None, _) => setup(cx).into_any_element(),
+            (Some(_), true) => self.suggestions(cx).into_any_element(),
+            (Some(_), false) => v_flex()
+                .w_full()
+                .max_w(px(960.))
+                .mx_auto()
+                .px_6()
+                .py_6()
+                .gap_8()
+                .children(self.turns.iter().enumerate().map(|(ix, turn)| turn.render(ix, cx)))
+                .into_any_element(),
+        };
+
+        let theme = cx.theme();
+        let streaming = self.is_streaming();
+        let header = h_flex()
+            .px_4()
+            .py_2()
+            .gap_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(div().font_semibold().child("OpenUI chat"))
+            .children(self.endpoint.as_ref().map(|e| {
+                div().text_sm().text_color(theme.muted_foreground).child(format!("{} · {}", e.model, e.host()))
+            }))
+            .child(div().flex_1())
+            .when(!self.turns.is_empty(), |header| {
+                header.child(
+                    Button::new("new-chat")
+                        .label("New chat")
+                        .icon(IconName::Plus)
+                        .small()
+                        .ghost()
+                        .on_click(cx.listener(|chat, _, _, cx| chat.new_chat(cx))),
+                )
+            });
+
+        let composer = h_flex()
+            .w_full()
+            .max_w(px(960.))
+            .mx_auto()
+            .px_6()
+            .py_3()
+            .gap_2()
+            .child(Input::new(&self.input).disabled(self.endpoint.is_none()).flex_1())
+            .child(if streaming {
+                Button::new("stop")
+                    .label("Stop")
+                    .icon(IconName::CircleX)
+                    .outline()
+                    .on_click(cx.listener(|chat, _, _, cx| chat.stop(cx)))
+            } else {
+                Button::new("send").label("Send").primary().disabled(self.endpoint.is_none()).on_click(cx.listener(
+                    |chat, _, window, cx| {
+                        let text = chat.input.read(cx).value().trim().to_string();
+                        if !text.is_empty() {
+                            chat.input.update(cx, |input, cx| input.set_value("", window, cx));
+                            chat.send(text.clone(), text, cx);
+                        }
+                    },
+                ))
+            });
+
+        v_flex()
+            .size_full()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .child(header)
+            .child(div().id("transcript").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(body))
+            .child(div().border_t_1().border_color(theme.border).child(composer))
+    }
+}
+
+impl Chat {
+    fn suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .w_full()
+            .max_w(px(640.))
+            .mx_auto()
+            .pt(px(96.))
+            .px_6()
+            .gap_2()
+            .child(div().pb_4().text_xl().font_semibold().child("What should the page show?"))
+            .children(SUGGESTIONS.iter().enumerate().map(|(ix, text)| {
+                Button::new(("suggestion", ix))
+                    .label(*text)
+                    .outline()
+                    .w_full()
+                    .justify_start()
+                    .on_click(cx.listener(move |chat, _, _, cx| chat.send(text.to_string(), text.to_string(), cx)))
+            }))
+    }
+}
+
+impl Turn {
+    fn render(&self, ix: usize, cx: &mut Context<Chat>) -> gpui::AnyElement {
+        let problems = self.view.read(cx).problems();
+        let status = match &self.state {
+            TurnState::Streaming => h_flex().gap_2().child(Spinner::new().small()).child("Writing…").into_any_element(),
+            TurnState::Failed(message) => h_flex()
+                .gap_3()
+                .child(notice(IconName::CircleAlert, cx.theme().danger, message.clone(), cx))
+                .child(
+                    Button::new(("retry", ix))
+                        .label("Retry")
+                        .icon(IconName::RefreshCw)
+                        .xsmall()
+                        .outline()
+                        .on_click(cx.listener(move |chat, _, _, cx| chat.retry(ix, cx))),
+                )
+                .into_any_element(),
+            TurnState::Stopped => div().child("Stopped").into_any_element(),
+            TurnState::Done { cut_off: true } => notice(
+                IconName::TriangleAlert,
+                cx.theme().warning,
+                "The reply hit the model's length limit and is cut off.".into(),
+                cx,
+            )
+            .into_any_element(),
+            TurnState::Done { cut_off: false } if !problems.is_empty() => {
+                // Problems are for whoever tunes the prompt, not for the reader of the page:
+                // a count and the first few, small and muted under it.
+                let mono = cx.theme().mono_font_family.clone();
+                let s = if problems.len() == 1 { "" } else { "s" };
+                v_flex()
+                    .gap_0p5()
+                    .child(format!("{} problem{s} in the reply", problems.len()))
+                    .children(
+                        problems
+                            .iter()
+                            .take(3)
+                            .map(|p| div().font_family(mono.clone()).child(format!("{}: {}", p.code, p.message))),
+                    )
+                    .into_any_element()
+            }
+            TurnState::Done { .. } => div().into_any_element(),
+        };
+        let theme = cx.theme();
+        let page = if self.is_prose(cx) {
+            v_flex()
+                .gap_2()
+                .child(notice(
+                    IconName::TriangleAlert,
+                    theme.warning,
+                    "The model answered in prose instead of OpenUI Lang:".into(),
+                    cx,
+                ))
+                .child(TextView::markdown(("prose", ix), self.reply.clone()).selectable(true))
+                .into_any_element()
+        } else {
+            self.view.clone().into_any_element()
+        };
+        v_flex()
+            .id(("turn", ix))
+            .gap_3()
+            .child(
+                h_flex().justify_end().child(
+                    Bubble::new()
+                        .alignment(MessageAlignment::End)
+                        .with_variant(BubbleVariant::Secondary)
+                        .max_w(px(560.))
+                        .child(self.asked.clone()),
+                ),
+            )
+            .child(page)
+            .child(div().text_xs().text_color(theme.muted_foreground).child(status))
+            .into_any_element()
+    }
+}
+
+/// A status line under a page: a coloured icon says how serious, the text stays readable.
+fn notice(icon: IconName, color: gpui::Hsla, text: SharedString, cx: &App) -> gpui::Div {
+    h_flex()
+        .gap_1p5()
+        .text_sm()
+        .text_color(cx.theme().foreground)
+        .child(gpui_component::Icon::new(icon).small().text_color(color))
+        .child(text)
+}
+
+/// No endpoint configured: what to set, and the demo that needs nothing.
+fn setup(cx: &App) -> impl IntoElement {
+    let theme = cx.theme();
+    let code = |text: &'static str| {
+        div()
+            .px_3()
+            .py_2()
+            .rounded_md()
+            .bg(theme.muted)
+            .font_family(theme.mono_font_family.clone())
+            .text_sm()
+            .child(text)
+    };
+    v_flex()
+        .w_full()
+        .max_w(px(760.))
+        .mx_auto()
+        .pt(px(96.))
+        .px_6()
+        .gap_3()
+        .child(div().text_xl().font_semibold().child("Set an API key to chat"))
+        .child("OpenUI Gateway, with its free Gemini model (key from console.thesys.dev/keys):")
+        .child(code("THESYS_API_KEY=sk-th-… cargo run --example chat"))
+        .child("Or any OpenAI-compatible endpoint:")
+        .child(code("OPENAI_API_KEY=sk-… OPENUI_MODEL=gpt-5-mini cargo run --example chat"))
+        .child(code("OPENAI_BASE_URL=http://localhost:11434/v1 OPENUI_MODEL=qwen3 cargo run --example chat"))
+        .child(
+            div()
+                .pt_2()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child("No key? cargo run --example demo replays recorded replies offline."),
+        )
+}
+
+fn main() {
+    gpui_platform::application().with_assets(openui_gpui::Assets).run(|cx: &mut App| {
+        gpui_component::init(cx);
+        let bounds = gpui::Bounds::centered(None, size(px(1100.), px(900.)), cx);
+        cx.open_window(
+            WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(bounds)),
+                titlebar: Some(gpui::TitlebarOptions {
+                    title: Some("openui-gpui · live chat".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            |window, cx| {
+                let chat = cx.new(|cx| Chat::new(window, cx));
+                cx.new(|cx| Root::new(chat, window, cx))
+            },
+        )
+        .detach_and_log_err(cx);
+        cx.activate(true);
+    });
+}
