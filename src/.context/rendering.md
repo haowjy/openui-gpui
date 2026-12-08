@@ -73,8 +73,16 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   enclosing form. Disable buttons while `rcx.streaming()`, as OpenUI's React renderer does.
 - **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(name)`; read its value
   with `rcx.bound(el, "prop")`, write with `rcx.handle().write(name, value, cx)`.
-- **Forms.** `rcx.with_form(Some(name), |rcx| ...)` scopes controls to a form; controls read
-  `rcx.form()` and report with `RuntimeHandle::set_field(form, component, name, value, cx)`.
+- **Forms.** `Form` scopes its subtree with `rcx.with_form(scope, ...)`: controls read
+  `rcx.form()` and report with `RuntimeHandle::set_field(form, component, name, value, cx)`, or
+  `write` when bound to `$name` (`components/forms/` does both through its `Field`). The scope
+  also carries the form's validation errors (`rcx.form_validation()`): `FormControl` shows
+  them, and a primary `Button` that submits calls `forms::check_form` first.
+- **Stateful widgets follow the runtime.** A widget entity (an `InputState`, a `SelectState`)
+  is built in `rcx.use_state(|window, cx| ...)` (`cx` is the state's own `Context`, to create
+  the widget and subscribe to its events) and synced each render: it is pushed the runtime's
+  value only when that value moved away from what the widget last matched, so a reset reaches
+  it but a later chunk never overwrites what the person is typing. See `forms/text.rs`.
 - **Layout flow.** Containers that lay children out in a row call
   `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
   (like `Card`) reads `rcx.flow()`.

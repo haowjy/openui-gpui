@@ -10,6 +10,7 @@ use gpui_component::{
 };
 use openui_lang::Element;
 
+use super::forms;
 use super::icon::icon_of;
 use crate::render::{Props, Registry, RenderCx, placeholder};
 
@@ -37,10 +38,19 @@ fn styled(button: Button, props: Props, default_variant: &str) -> Button {
 fn button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let Some(label) = props.text("label") else { return placeholder().into_any_element() };
+    let plan = props.plan("action");
+    // A primary button that submits its form shows the form's errors instead while any field
+    // is invalid.
+    let validation = rcx.form_validation().filter(|_| forms::submits(props.str("variant"), plan.as_ref())).cloned();
+    let act = rcx.on_action(label.clone(), plan);
     styled(Button::new(rcx.key()), props, "primary")
-        .label(label.clone())
+        .label(label)
         .disabled(rcx.streaming())
-        .on_click(rcx.on_action(label, props.plan("action")))
+        .on_click(move |event, window, cx| {
+            if validation.as_ref().is_none_or(|v| forms::check_form(v, cx)) {
+                act(event, window, cx);
+            }
+        })
         .into_any_element()
 }
 

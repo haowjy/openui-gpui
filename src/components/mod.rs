@@ -12,6 +12,7 @@ pub(crate) mod cards;
 pub(crate) mod charts;
 pub(crate) mod content;
 pub(crate) mod data;
+pub(crate) mod forms;
 pub(crate) mod icon;
 pub(crate) mod layout;
 
@@ -23,6 +24,7 @@ pub(crate) fn register_standard(registry: &mut Registry) {
     icon::register(registry);
     charts::register(registry);
     data::register(registry);
+    forms::register(registry);
 }
 
 /// Markdown text that fades in as it streams, keyed under the element being rendered.

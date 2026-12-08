@@ -4731,6 +4731,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-http-client",
  "gpui-pre-platform",
+ "jiff 1.1.0",
  "openui-lang",
  "serde_json",
  "ureq",
