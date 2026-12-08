@@ -66,7 +66,8 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 - **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
   reply streams it holds a placeholder where a child the model has written a reference to
   hasn't been defined yet (the parser drops such items without a hole, so `children` walks the
-  statement's source beside the evaluated list; inline elements have no source and just grow),
+  statement's source beside the evaluated list; inline elements have no source and just grow;
+  in a row each missing child gets its own share of the row, so siblings keep their width),
   and one while a partial element has no children yet; `rcx.child(el, "prop")` one element;
   `rcx.render(child_el, "slot")` a sub-element you picked out yourself. For a sub-element you
   draw yourself instead of dispatching (`TabItem` inside `Tabs`), wrap the work in
@@ -86,6 +87,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's
   value only when that value moved away from what the widget last matched, so a reset reaches
   it but a later chunk never overwrites what the person is typing. See `forms/text.rs`.
+- **Sections open where React opens them.** `Tabs` and `Accordion` show their first section
+  from the first chunk, and a section the person picks stays picked. They don't follow the reply
+  into the section being written: that made the view snap back to the first section when the
+  reply ended, taking away what the reader was watching. The header of the section the newest
+  statement belongs to shows a pulsing dot instead (`layout::streaming_section`).
 - **Layout flow.** Containers that lay children out in a row call
   `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
   (like `Card`) reads `rcx.flow()`.

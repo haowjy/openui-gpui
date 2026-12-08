@@ -5,15 +5,19 @@ use gpui::{
     AnyElement, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, prelude::FluentBuilder as _,
     px,
 };
+use std::collections::HashSet;
+
 use gpui_component::{
     ActiveTheme as _, StyledExt as _,
     accordion::Accordion,
     h_flex,
     separator::Separator,
+    skeleton::Skeleton,
     tab::{Tab, TabBar},
     v_flex,
 };
-use openui_lang::Element;
+use openui_lang::parse::{Parsed, Statement};
+use openui_lang::{Element, Node};
 
 use super::markdown;
 use crate::render::{Flow, Props, Registry, RenderCx};
@@ -110,33 +114,84 @@ fn sections<'a>(el: &'a Element) -> Vec<Section<'a>> {
         .collect()
 }
 
-/// Which section is open. Until someone picks one it follows the reply: while it streams, the
-/// last section with content, so the person watches it arrive; once the reply ends, the first,
-/// which is where React's renderer opens.
+/// Which section is open: the first, as in React's renderer, until the person picks one. It
+/// doesn't follow the reply (that snapped the section away from under the reader when the reply
+/// ended); instead the header of the section being written shows a pulsing dot.
 #[derive(Default)]
-struct Selection {
-    value: Option<SharedString>,
-    picked: bool,
+enum Open {
+    #[default]
+    First,
+    Picked(SharedString),
+    /// The person closed the open accordion section.
+    Nothing,
 }
 
-impl Selection {
-    fn follow(&mut self, sections: &[Section], streaming: bool) {
-        if self.picked {
-            return;
-        }
-        let first = || sections.first().map(|s| s.value.clone());
-        if !streaming {
-            self.value = first();
-            return;
-        }
-        // The section being written is the last one with content; sections whose content is
-        // defined further down the reply don't take focus while still empty.
-        if let Some(s) = sections.iter().rev().find(|s| !Props::of(s.el).list("content").is_empty()) {
-            self.value = Some(s.value.clone());
-        } else if !self.value.as_ref().is_some_and(|v| sections.iter().any(|s| &s.value == v)) {
-            self.value = first();
+impl Open {
+    /// The open section's index: the picked one while it's still there, else the first.
+    fn index(&self, sections: &[Section]) -> Option<usize> {
+        match self {
+            Open::First => Some(0),
+            Open::Picked(v) => Some(sections.iter().position(|s| &s.value == v).unwrap_or(0)),
+            Open::Nothing => None,
         }
     }
+}
+
+/// The section the reply is writing into, while it streams: the one whose statement leads (by
+/// reference) to the newest statement in the reply. Sections written inline in `el` have no
+/// statement of their own; while `el` itself is being written, that is its last section.
+fn streaming_section(el: &Element, sections: &[Section], rcx: &RenderCx) -> Option<usize> {
+    if !rcx.streaming() {
+        return None;
+    }
+    let parsed = rcx.runtime().parsed();
+    let newest = parsed.statements.keys().last()?;
+    sections
+        .iter()
+        .position(|s| s.el.statement.as_ref().is_some_and(|name| reaches(parsed, name, newest)))
+        .or_else(|| (el.partial && sections.last()?.el.statement.is_none()).then(|| sections.len() - 1))
+}
+
+/// Whether statement `from` refers, directly or through other statements, to `target`.
+fn reaches(parsed: &Parsed, from: &str, target: &str) -> bool {
+    fn walk<'a>(node: &'a Node, refs: &mut Vec<&'a str>) {
+        match node {
+            Node::Ref(name) => refs.push(name),
+            Node::Call(call) => call.args.iter().for_each(|n| walk(n, refs)),
+            Node::List(items) => items.iter().for_each(|n| walk(n, refs)),
+            Node::Map(entries) => entries.iter().for_each(|(_, n)| walk(n, refs)),
+            Node::Bin(_, a, b) | Node::Index(a, b) => {
+                walk(a, refs);
+                walk(b, refs);
+            }
+            Node::Not(n) | Node::Neg(n) | Node::Member(n, _) | Node::Assign(_, n) => walk(n, refs),
+            Node::Cond(c, a, b) => {
+                walk(c, refs);
+                walk(a, refs);
+                walk(b, refs);
+            }
+            _ => {}
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut todo = vec![from];
+    while let Some(name) = todo.pop() {
+        if name == target {
+            return true;
+        }
+        if !seen.insert(name) {
+            continue;
+        }
+        if let Some(Statement::Value { expr, .. }) = parsed.statements.get(name) {
+            walk(expr, &mut todo);
+        }
+    }
+    false
+}
+
+/// The small pulsing dot on the header of the section being written.
+fn streaming_dot(rcx: &RenderCx) -> Skeleton {
+    Skeleton::new().size(px(6.)).flex_none().rounded_full().bg(rcx.cx.theme().muted_foreground)
 }
 
 fn tabs(el: &Element, rcx: &mut RenderCx) -> AnyElement {
@@ -144,23 +199,20 @@ fn tabs(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     if sections.is_empty() {
         return gpui::Empty.into_any_element();
     }
-    let streaming = rcx.streaming();
-    let state = rcx.use_state(|_, _| Selection::default());
-    let selected = state.update(rcx.cx, |s, _| {
-        s.follow(&sections, streaming);
-        s.value.clone()
-    });
-    let active = sections.iter().position(|s| Some(&s.value) == selected.as_ref()).unwrap_or(0);
+    let state = rcx.use_state(|_, _| Open::default());
+    let active = state.read(rcx.cx).index(&sections).unwrap_or(0);
+    let live = streaming_section(el, &sections, rcx);
     let values: Vec<SharedString> = sections.iter().map(|s| s.value.clone()).collect();
     let bar = TabBar::new(rcx.id("bar"))
         .underline()
         .selected_index(active)
-        .children(sections.iter().map(|s| Tab::new().label(s.trigger.clone())))
+        .children(sections.iter().enumerate().map(|(i, s)| {
+            Tab::new().label(s.trigger.clone()).when(live == Some(i), |tab| tab.suffix(streaming_dot(rcx)))
+        }))
         .on_click(move |ix, _, cx| {
-            let value = values.get(*ix).cloned();
+            let Some(value) = values.get(*ix).cloned() else { return };
             state.update(cx, |s, cx| {
-                s.value = value;
-                s.picked = true;
+                *s = Open::Picked(value);
                 cx.notify();
             });
         });
@@ -174,30 +226,27 @@ fn accordion(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     if sections.is_empty() {
         return gpui::Empty.into_any_element();
     }
-    let streaming = rcx.streaming();
-    let state = rcx.use_state(|_, _| Selection::default());
-    let open = state.update(rcx.cx, |s, _| {
-        s.follow(&sections, streaming);
-        s.value.clone()
-    });
+    let state = rcx.use_state(|_, _| Open::default());
+    let open = state.read(rcx.cx).index(&sections);
+    let live = streaming_section(el, &sections, rcx);
     let values: Vec<SharedString> = sections.iter().map(|s| s.value.clone()).collect();
     let mut accordion = Accordion::new(rcx.id("accordion")).on_toggle_click(move |open, _, cx| {
-        let value = open.first().and_then(|ix| values.get(*ix)).cloned();
+        let picked = open.first().and_then(|ix| values.get(*ix)).cloned();
         state.update(cx, |s, cx| {
-            s.value = value;
-            s.picked = true;
+            *s = picked.map_or(Open::Nothing, Open::Picked);
             cx.notify();
         });
     });
-    for section in &sections {
-        let is_open = Some(&section.value) == open.as_ref();
+    for (i, section) in sections.iter().enumerate() {
+        let is_open = open == Some(i);
         // Closed sections aren't drawn, so their widgets don't hold state they can't show.
         let content = if is_open {
             rcx.enter(section.el, &format!("items.{}", section.index), |rcx| rcx.children(section.el, "content"))
         } else {
             Vec::new()
         };
-        let title = section.trigger.clone();
+        let title =
+            h_flex().gap_2().child(section.trigger.clone()).when(live == Some(i), |t| t.child(streaming_dot(rcx)));
         accordion =
             accordion.item(|item| item.title(title).open(is_open).child(v_flex().w_full().gap_3().children(content)));
     }
