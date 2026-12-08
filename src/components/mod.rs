@@ -8,6 +8,7 @@ use gpui_component::text::TextView;
 use crate::render::{Registry, RenderCx};
 
 pub(crate) mod buttons;
+pub(crate) mod cards;
 pub(crate) mod content;
 pub(crate) mod icon;
 pub(crate) mod layout;
@@ -16,6 +17,7 @@ pub(crate) fn register_standard(registry: &mut Registry) {
     layout::register(registry);
     content::register(registry);
     buttons::register(registry);
+    cards::register(registry);
     icon::register(registry);
 }
 
