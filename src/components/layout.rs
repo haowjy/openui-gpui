@@ -111,8 +111,8 @@ fn sections<'a>(el: &'a Element) -> Vec<Section<'a>> {
 }
 
 /// Which section is open. Until someone picks one it follows the reply: while it streams, the
-/// last section with content, where it stays once the reply ends; the first for a reply that
-/// arrived whole.
+/// last section with content, so the person watches it arrive; once the reply ends, the first,
+/// which is where React's renderer opens.
 #[derive(Default)]
 struct Selection {
     value: Option<SharedString>,
@@ -124,17 +124,17 @@ impl Selection {
         if self.picked {
             return;
         }
-        let present = |v: &SharedString| sections.iter().any(|s| &s.value == v);
-        if streaming {
-            // The section being written is the last one with content; sections whose content
-            // is defined further down the reply don't take focus while still empty.
-            if let Some(s) = sections.iter().rev().find(|s| !Props::of(s.el).list("content").is_empty()) {
-                self.value = Some(s.value.clone());
-            } else if !self.value.as_ref().is_some_and(present) {
-                self.value = sections.first().map(|s| s.value.clone());
-            }
-        } else if !self.value.as_ref().is_some_and(present) {
-            self.value = sections.first().map(|s| s.value.clone());
+        let first = || sections.first().map(|s| s.value.clone());
+        if !streaming {
+            self.value = first();
+            return;
+        }
+        // The section being written is the last one with content; sections whose content is
+        // defined further down the reply don't take focus while still empty.
+        if let Some(s) = sections.iter().rev().find(|s| !Props::of(s.el).list("content").is_empty()) {
+            self.value = Some(s.value.clone());
+        } else if !self.value.as_ref().is_some_and(|v| sections.iter().any(|s| &s.value == v)) {
+            self.value = first();
         }
     }
 }
