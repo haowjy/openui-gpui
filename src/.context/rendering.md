@@ -44,7 +44,10 @@ runtime (`RuntimeHandle::set_field` / `write`), and initialise the widget from i
 cursor, focus, scroll, which tab is open.
 
 Use `rcx.key()` (or `rcx.id("part")` for sub-parts) as the GPUI `ElementId` of stateful
-gpui-component elements (`Button::new`, `TabBar::new`, `TextView::markdown`).
+gpui-component elements (`Button::new`, `TabBar::new`, `TextView::markdown`). A GPUI hover group
+(`.group(..)` / `.group_hover(..)`) is named across the whole window, not the view, so name it
+with `rcx.group("part")`, which adds the view's id: a chat shows one view per turn, and two
+turns can use the same statement names.
 
 ## Writing a render function
 

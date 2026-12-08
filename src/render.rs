@@ -226,6 +226,13 @@ impl<'a> RenderCx<'a> {
         self.key.part(part).into()
     }
 
+    /// A GPUI group name (`group`/`group_hover`) for a sub-part of the element being rendered.
+    /// Group names are global to the window, unlike element ids, so it carries the view's id:
+    /// two views (a chat's turns) can share statement names.
+    pub fn group(&self, part: &str) -> SharedString {
+        format!("{}/{}/{part}", self.handle.view.entity_id(), self.key).into()
+    }
+
     pub fn runtime(&self) -> &Runtime {
         self.runtime
     }

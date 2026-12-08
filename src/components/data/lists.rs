@@ -213,7 +213,7 @@ fn list_item(el: &Element, index: usize, last: bool, style: ListStyle, rcx: &mut
         Value::Map(m) => Props(m).str("src").filter(|s| !s.is_empty()).map(str::to_string),
         _ => None,
     });
-    let group = format!("list-item-{}", rcx.key());
+    let group = rcx.group("item");
     let indicator = div()
         .flex()
         .flex_none()
