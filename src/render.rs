@@ -343,20 +343,22 @@ impl<'a> RenderCx<'a> {
 
     /// Prop `prop` of `el` rendered as a list of children: each item a component or text. While
     /// the reply streams, a skeleton holds the place of children it hasn't written yet, so they
-    /// arrive where they belong instead of pushing in above what is already drawn.
+    /// arrive where they belong instead of pushing in above what is already drawn. In a row each
+    /// missing child gets its own slot, so the row's items keep their width as the rest arrive.
     pub fn children(&mut self, el: &Element, prop: &str) -> Vec<AnyElement> {
         let mut out = match el.props.get(prop) {
             Some(Value::List(items)) => {
                 let waiting = self.waiting_slots(el, prop, items);
                 let mut out = Vec::with_capacity(items.len() + waiting.len());
-                for (i, item) in items.iter().enumerate() {
-                    if waiting.contains(&i) {
-                        out.push(placeholder().into_any_element());
+                let mut holes = waiting.iter().peekable();
+                for i in 0..=items.len() {
+                    if let Some(&(_, count)) = holes.next_if(|(at, _)| *at == i) {
+                        let count = if self.flow == Flow::Column { 1 } else { count };
+                        out.extend((0..count).map(|_| self.slot_placeholder()));
                     }
-                    out.extend(self.render_value(item, &format!("{prop}.{i}")));
-                }
-                if waiting.contains(&items.len()) {
-                    out.push(placeholder().into_any_element());
+                    if let Some(item) = items.get(i) {
+                        out.extend(self.render_value(item, &format!("{prop}.{i}")));
+                    }
                 }
                 out
             }
@@ -364,20 +366,32 @@ impl<'a> RenderCx<'a> {
             None => Vec::new(),
         };
         if out.is_empty() && el.partial && self.streaming {
-            out.push(placeholder().into_any_element());
+            out.push(self.slot_placeholder());
         }
         out
     }
 
+    /// A skeleton for one child that hasn't arrived: a bar in a column; in a row, a share of
+    /// the row like the `Card` that usually fills it. A run of missing children in a column
+    /// shares one bar.
+    fn slot_placeholder(&self) -> AnyElement {
+        match self.flow {
+            Flow::Column => placeholder().into_any_element(),
+            Flow::Row => placeholder().flex_1().min_w_0().into_any_element(),
+            Flow::WrapRow => placeholder().flex_1().min_w(px(180.)).into_any_element(),
+        }
+    }
+
     /// Where in `items` (the evaluated list prop `prop` of `el`) children the reply has written
-    /// but not yet defined go: index `i` is before `items[i]`, and a run of them shares one slot.
+    /// but not yet defined go, as `(i, count)`: `count` children before `items[i]`; in a column
+    /// the run is one slot.
     ///
     /// The parser leaves no hole for a reference to a statement that hasn't streamed in, or for
     /// a component dropped while a required prop is such a reference; it just shortens the list.
     /// So the list as written (`planner = Card([plannerHead, plannerTags, …])`) is walked beside
     /// the evaluated one. Only for an element written as its own statement: an inline one has no
     /// source to look up, and its children simply append as they arrive.
-    fn waiting_slots(&self, el: &Element, prop: &str, items: &[Value]) -> Vec<usize> {
+    fn waiting_slots(&self, el: &Element, prop: &str, items: &[Value]) -> Vec<(usize, usize)> {
         let mut slots = Vec::new();
         if !self.streaming {
             return slots;
@@ -420,8 +434,11 @@ impl<'a> RenderCx<'a> {
             };
             if arrived {
                 next += 1;
-            } else if slots.last() != Some(&next) {
-                slots.push(next);
+            } else {
+                match slots.last_mut() {
+                    Some((at, count)) if *at == next => *count += 1,
+                    _ => slots.push((next, 1)),
+                }
             }
         }
         slots
