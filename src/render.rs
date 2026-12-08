@@ -203,7 +203,7 @@ impl<'a> RenderCx<'a> {
             handle,
             streaming,
             generation,
-            key: ElementKey("page".into()),
+            key: ElementKey(format!("{generation}:page").into()),
             form: None,
             flow: Flow::Column,
             used: HashSet::new(),
@@ -293,8 +293,7 @@ impl<'a> RenderCx<'a> {
     /// re-renders the page. Keep values the page reads (inputs, selections in forms) in the
     /// runtime too: a widget scrolled out of a closed tab starts again from `init`.
     pub fn use_state<S: 'static>(&mut self, init: impl FnOnce(&mut Window, &mut Context<S>) -> S) -> Entity<S> {
-        let id = ElementId::Name(format!("{}:{}", self.generation, self.key).into());
-        self.window.use_keyed_state(id, self.cx, |window, cx| init(window, cx))
+        self.window.use_keyed_state(self.key.clone(), self.cx, |window, cx| init(window, cx))
     }
 
     /// A click handler that runs `plan` (or sends `label` with none) in the current form.
@@ -439,7 +438,7 @@ impl<'a> RenderCx<'a> {
 
     fn child_key(&mut self, el: &Element, slot: &str) -> ElementKey {
         let base = match &el.statement {
-            Some(statement) => statement.clone(),
+            Some(statement) => format!("{}:{statement}", self.generation),
             None => format!("{}.{slot}", self.key),
         };
         let mut key = ElementKey(base.clone().into());
