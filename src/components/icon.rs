@@ -31,8 +31,8 @@ pub(crate) fn icon_of(el: &Element, cx: &App) -> Option<Icon> {
 pub fn lucide_icon(name: &str, category: Option<&str>, cx: &App) -> Icon {
     let path = |name: &str| SharedString::from(format!("icons/{name}.svg"));
     let exists = |name: &str| matches!(cx.asset_source().load(&path(name)), Ok(Some(_)));
-    let fallback = category.and_then(|c| category_icon(&c.trim().to_lowercase())).unwrap_or("circle-dot");
-    let name = if exists(name) { name } else { fallback };
+    let category = category.and_then(|c| category_icon(&c.trim().to_lowercase()));
+    let name = [Some(name), category].into_iter().flatten().find(|n| exists(n)).unwrap_or("circle-dot");
     Icon::empty().path(path(name))
 }
 
@@ -51,7 +51,7 @@ fn category_icon(category: &str) -> Option<&'static str> {
         "design" => "palette",
         "development" => "code",
         "devices" => "smartphone",
-        "emoji" => "smile",
+        "emoji" => "face-slightly-smiling",
         "files" => "file",
         "finance" => "dollar-sign",
         "food-beverage" => "cooking-pot",
