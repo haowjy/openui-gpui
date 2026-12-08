@@ -12,6 +12,7 @@ The Chat Renderer track: judged on spec coverage, streaming, code quality).
   prefix plus both sides of each line break (~20 s in debug); the one-character sweep is
   ignored by default (~4 min in debug): run `cargo test --release -- --ignored` after changing
   how partial input is parsed or drawn.
+- `examples/minimal.rs` is quoted by the README's "Use it in your app"; change both together.
 - `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
   Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
   server; never print or log the key.
