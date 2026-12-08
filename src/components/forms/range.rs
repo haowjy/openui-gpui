@@ -90,12 +90,14 @@ impl SliderField {
 fn slider(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let field = Field::of(el, "Slider", rcx);
-    let min = props.num("min").unwrap_or(0.) as f32;
-    let max = (props.num("max").unwrap_or(100.) as f32).max(min);
-    let step = props.num("step").filter(|s| *s > 0.).unwrap_or(1.) as f32;
+    let f32_prop =
+        |name: &str, default: f32| props.num(name).map(|n| n as f32).filter(|n| n.is_finite()).unwrap_or(default);
+    let min = f32_prop("min", 0.);
+    let max = f32_prop("max", 100.).max(min);
+    let step = props.num("step").map(|s| s as f32).filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.);
     let numbers: Vec<f32> = match current_value(el, rcx.runtime(), rcx.form()) {
-        Value::List(items) => items.iter().map(|v| js::to_number(v) as f32).filter(|n| !n.is_nan()).collect(),
-        Value::Num(n) => vec![n as f32],
+        Value::List(items) => items.iter().map(|v| js::to_number(v) as f32).filter(|n| n.is_finite()).collect(),
+        Value::Num(n) if (n as f32).is_finite() => vec![n as f32],
         _ => Vec::new(),
     };
     let value = match numbers[..] {

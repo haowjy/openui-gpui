@@ -514,8 +514,8 @@ impl<'a> Props<'a> {
 
     pub fn num(&self, name: &str) -> Option<f64> {
         match self.get(name)? {
-            Value::Num(n) => Some(*n),
-            Value::Str(s) => s.trim().parse().ok(),
+            Value::Num(n) => n.is_finite().then_some(*n),
+            Value::Str(s) => s.trim().parse::<f64>().ok().filter(|n| n.is_finite()),
             _ => None,
         }
     }

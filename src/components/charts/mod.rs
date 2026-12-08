@@ -229,16 +229,26 @@ impl Axis {
     /// Ticks covering `lo..hi`, about `count` of them.
     pub fn new(lo: f64, hi: f64, count: usize) -> Axis {
         let (lo, hi) = match (lo, hi) {
-            (lo, hi) if hi > lo => (lo, hi),
-            (v, _) if v > 0. => (0., v),
-            (v, _) if v < 0. => (v, 0.),
+            (lo, hi) if lo.is_finite() && hi.is_finite() && hi > lo => (lo, hi),
+            (v, _) if v.is_finite() && v > 0. => (0., v),
+            (v, _) if v.is_finite() && v < 0. => (v, 0.),
             _ => (0., 1.),
         };
         let raw = (hi - lo) / count.max(1) as f64;
+        if !raw.is_finite() || raw <= 0. {
+            return Axis { ticks: vec![lo, hi] };
+        }
         let magnitude = 10f64.powf(raw.log10().floor());
-        let step = [1., 2., 2.5, 5., 10.].into_iter().map(|m| m * magnitude).find(|s| *s >= raw).unwrap_or(raw);
-        let start = (lo / step).floor() as i64;
-        let end = (hi / step).ceil() as i64;
+        let step = [1., 2., 2.5, 5., 10.]
+            .into_iter()
+            .map(|m| m * magnitude)
+            .find(|s| *s >= raw && s.is_finite() && *s > 0.)
+            .unwrap_or(raw);
+        let (start_f, end_f) = ((lo / step).floor(), (hi / step).ceil());
+        if !start_f.is_finite() || !end_f.is_finite() || end_f - start_f > 64. {
+            return Axis { ticks: vec![lo, hi] };
+        }
+        let (start, end) = (start_f as i64, end_f as i64);
         Axis { ticks: (start..=end).map(|k| k as f64 * step).collect() }
     }
 
@@ -320,7 +330,7 @@ pub(super) fn legend(items: &[(SharedString, Hsla)], ink: Ink) -> Option<AnyElem
 
 /// The plot height a chart's `height` prop asks for, within reason.
 pub(super) fn plot_height(props: Props, default: f32) -> f32 {
-    props.num("height").map_or(default, |h| h as f32).clamp(100., 800.)
+    props.num("height").map(|h| h as f32).filter(|h| h.is_finite()).map_or(default, |h| h.clamp(100., 800.))
 }
 
 /// A label centred on a point `frac` of the way along a horizontal axis.
