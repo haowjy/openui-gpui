@@ -123,5 +123,7 @@ renderer's props and defaults: each component's `schema.ts` and `index.tsx` are 
 `layout::gap` (Stack/Card flex props and spacing scale), `icon::icon_of` / `lucide_icon`
 (Lucide icons with OpenUI's category fallback), `components::markdown`.
 
+Regenerate the README's coverage table with `cargo run --example coverage -- --write`.
+
 Add a fixture (`fixtures/<name>.oui`, plus `<name>.tools.json` for its queries) that uses the
 group: the demo lists it, the snapshot harness renders it, and the every-prefix test streams it.
