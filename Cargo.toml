@@ -17,6 +17,8 @@ gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-component = "0.13.0"
 # The full Lucide catalog, so `Icon("any-lucide-name")` resolves.
 gpui-kit-assets = "0.13.0"
+# Dates for `DatePicker` (gpui-component's calendar is built on jiff).
+jiff = "1"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }

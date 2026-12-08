@@ -8,13 +8,14 @@ use std::fmt;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, ClickEvent, ElementId, Entity, IntoElement, ParentElement as _, SharedString, Styled as _,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
+    Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
 use openui_lang::runtime::Runtime;
 use openui_lang::{Element, Map, Plan, Value, js};
 
+use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
 
 /// Draws one component. `el` is the evaluated element (props are plain values, bindings are
@@ -161,9 +162,16 @@ pub struct RenderCx<'a> {
     /// Bumped by `OpenUiView::reset`, so a new reply never inherits the last one's widgets.
     generation: u64,
     key: ElementKey,
-    form: Option<SharedString>,
+    form: Option<FormScope>,
     flow: Flow,
     used: HashSet<ElementKey>,
+}
+
+/// The form being rendered: its name, and the validation errors its fields show.
+#[derive(Clone)]
+pub(crate) struct FormScope {
+    pub name: SharedString,
+    pub validation: Entity<FormValidation>,
 }
 
 /// How the container being filled lays out its children, so a child can size itself the way
@@ -227,12 +235,18 @@ impl<'a> RenderCx<'a> {
 
     /// The form the element sits in (`Form(name, …)`), for `act` and `set_field`.
     pub fn form(&self) -> Option<&str> {
-        self.form.as_deref()
+        self.form.as_ref().map(|f| f.name.as_ref())
     }
 
-    /// Renders inside form `name`: controls below it report to that form.
-    pub fn with_form<R>(&mut self, name: Option<SharedString>, f: impl FnOnce(&mut RenderCx<'a>) -> R) -> R {
-        let prev = std::mem::replace(&mut self.form, name);
+    /// The enclosing form's validation errors: fields show theirs, a primary button checks
+    /// them before it submits.
+    pub(crate) fn form_validation(&self) -> Option<&Entity<FormValidation>> {
+        self.form.as_ref().map(|f| &f.validation)
+    }
+
+    /// Renders inside `form`: controls below it report to that form.
+    pub(crate) fn with_form<R>(&mut self, form: FormScope, f: impl FnOnce(&mut RenderCx<'a>) -> R) -> R {
+        let prev = self.form.replace(form);
         let out = f(self);
         self.form = prev;
         out
@@ -264,7 +278,7 @@ impl<'a> RenderCx<'a> {
     /// frames and dropped once it doesn't (GPUI's keyed element state). Updating the entity
     /// re-renders the page. Keep values the page reads (inputs, selections in forms) in the
     /// runtime too: a widget scrolled out of a closed tab starts again from `init`.
-    pub fn use_state<S: 'static>(&mut self, init: impl FnOnce(&mut Window, &mut App) -> S) -> Entity<S> {
+    pub fn use_state<S: 'static>(&mut self, init: impl FnOnce(&mut Window, &mut Context<S>) -> S) -> Entity<S> {
         let id = ElementId::Name(format!("{}:{}", self.generation, self.key).into());
         self.window.use_keyed_state(id, self.cx, |window, cx| init(window, cx))
     }
@@ -276,7 +290,7 @@ impl<'a> RenderCx<'a> {
         plan: Option<Plan>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let handle = self.handle();
-        let form = self.form.clone();
+        let form = self.form().map(SharedString::from);
         let label = label.into();
         move |_, _, cx| handle.act(&label, form.as_deref(), plan.as_ref(), cx)
     }
