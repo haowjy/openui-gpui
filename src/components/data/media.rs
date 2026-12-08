@@ -323,7 +323,9 @@ fn carousel(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     Carousel::new(rcx.id("carousel"), &state)
         .w_full()
         .child(CarouselContent::new(&state).w_full().children(items))
-        .child(CarouselPrevious::new(&state).small())
-        .child(CarouselNext::new(&state).small())
+        // gpui-component hangs the arrows outside the frame, off the page edge when the carousel
+        // is full width; sit them over the slides' edges instead.
+        .child(CarouselPrevious::new(&state).small().right_auto().mr_0().left_2())
+        .child(CarouselNext::new(&state).small().left_auto().ml_0().right_2())
         .into_any_element()
 }
