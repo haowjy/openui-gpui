@@ -1,0 +1,12 @@
+/target
+Cargo.lock.bak
+/snapshots/out
+.env
+# agent tooling (managed by mars/meridian)
+/.agents/
+/.agy/
+/.claude/
+/.codex/
+/.mars/
+/.opencode/
+/.pi/

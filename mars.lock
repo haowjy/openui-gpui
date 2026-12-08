@@ -1,0 +1,2630 @@
+version = 3
+
+[dependencies.meridian-base]
+url = "github.com/haowjy/meridian-base"
+version = "v0.25.12"
+commit = "805f95a22c92bf63da1001d35444938648f733e7"
+
+[dependencies.meridian-dev-workflow]
+url = "github.com/haowjy/meridian-dev-workflow"
+version = "v0.26.5"
+commit = "c9247f3af989bd3a7d87c5f2f99f2bcf87a67b0d"
+
+[items."agent/browser"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:ba9aa0b2a23b878ba4f47c77cacc68bdb052176247611699df19170b387de056"
+
+[[items."agent/browser".outputs]]
+target_root = ".agy"
+dest_path = "agents/browser.md"
+state = "installed"
+installed_checksum = "sha256:c527b0e19780fbbf21b403393da83b7c91cab1c546a02e6328cb83a0244b1686"
+
+[[items."agent/browser".outputs]]
+target_root = ".mars"
+dest_path = "agents/browser.md"
+state = "installed"
+installed_checksum = "sha256:c8b4cc8eef6ff1ff4cfd17e726a11513edfd11bec81a7521de6e6e4a87d6482c"
+
+[items."agent/coder"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:0a29df49506edb7dcf3ad8dd92b2d7b6d2e5ea242788f86785acb70ad1e18220"
+
+[[items."agent/coder".outputs]]
+target_root = ".agy"
+dest_path = "agents/coder.md"
+state = "installed"
+installed_checksum = "sha256:3b8bc902dc4bcecc96c84fbe723f842d6817f0fc34a2c787e8ae62bb2b0c986f"
+
+[[items."agent/coder".outputs]]
+target_root = ".claude"
+dest_path = "agents/coder.md"
+state = "installed"
+installed_checksum = "sha256:ad29355c40d93d3bb2989ba3712305c17433f616420ed62f495ed7574d0f8972"
+
+[[items."agent/coder".outputs]]
+target_root = ".mars"
+dest_path = "agents/coder.md"
+state = "installed"
+installed_checksum = "sha256:16ba655fd1988227ec4fafa2207ef5de45fafa556de80ff44f964af18216be72"
+
+[items."agent/cold-reader"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:2f43955af257e459ebc11c02b789912ff0ddb8a90247c356bc71651e7643da28"
+
+[[items."agent/cold-reader".outputs]]
+target_root = ".agy"
+dest_path = "agents/cold-reader.md"
+state = "installed"
+installed_checksum = "sha256:73e7cc68daa622db198e1f3907a8561103421be2ad3fe598b231babe41274043"
+
+[[items."agent/cold-reader".outputs]]
+target_root = ".mars"
+dest_path = "agents/cold-reader.md"
+state = "installed"
+installed_checksum = "sha256:9d2ce95ee4993c9b851311f2a0a7c379bd1901bdd850195b20fc0f0dc0e52387"
+
+[items."agent/design-lead"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:a561fc53de1b43728f796bacb93704e7707d60f860d72fde60658695cc8a7813"
+
+[[items."agent/design-lead".outputs]]
+target_root = ".agy"
+dest_path = "agents/design-lead.md"
+state = "installed"
+installed_checksum = "sha256:e27240f33c4d35abe94b972378485a9f2925ed1543df0434acf99863a45a1636"
+
+[[items."agent/design-lead".outputs]]
+target_root = ".mars"
+dest_path = "agents/design-lead.md"
+state = "installed"
+installed_checksum = "sha256:0072099fd67e081ad8d59274737a4d40ab5e06896f4fd0b0331e443b09010f66"
+
+[items."agent/explorer"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:5978bb95f89f127a21ddb9923bf8e6aa8e3f98479458c8d3f538e382f7a4f91d"
+
+[[items."agent/explorer".outputs]]
+target_root = ".agy"
+dest_path = "agents/explorer.md"
+state = "installed"
+installed_checksum = "sha256:9f61c420d5b2d63d5fa9cd136c9ff2ec5637a560803e1927e1a1db0685347773"
+
+[[items."agent/explorer".outputs]]
+target_root = ".mars"
+dest_path = "agents/explorer.md"
+state = "installed"
+installed_checksum = "sha256:e39cc32bdcee9bff372b6282d052ee907c3e172b10baf65f96699afac44473b5"
+
+[items."agent/investigator"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:47cd91134d521d18749457e3e70cd813d18f0a4d0a0cc91d964efaf1fef8c81b"
+
+[[items."agent/investigator".outputs]]
+target_root = ".agy"
+dest_path = "agents/investigator.md"
+state = "installed"
+installed_checksum = "sha256:cc77b0c9f6fb81aee9b4eebfbccfdde377e0ca7d4e1c32f9bbdd3caca25e990c"
+
+[[items."agent/investigator".outputs]]
+target_root = ".mars"
+dest_path = "agents/investigator.md"
+state = "installed"
+installed_checksum = "sha256:acfffcdc5949b3157d845ad8fcbc5086b46d8821546d648b05f07f94795d20c8"
+
+[items."agent/kb-lead"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:ddb199b190b107013c3cdd545543ec226ba4aea4717a58d88f3ed896da8e4493"
+
+[[items."agent/kb-lead".outputs]]
+target_root = ".agy"
+dest_path = "agents/kb-lead.md"
+state = "installed"
+installed_checksum = "sha256:a0715ba27f081ed621859e1cee74ad266226e01a7fa2256c603ffd9f118235db"
+
+[[items."agent/kb-lead".outputs]]
+target_root = ".claude"
+dest_path = "agents/kb-lead.md"
+state = "installed"
+installed_checksum = "sha256:adad94d69615c46d05617db3e64f7b370a0df8fb482226608c120d0a5816d49e"
+
+[[items."agent/kb-lead".outputs]]
+target_root = ".mars"
+dest_path = "agents/kb-lead.md"
+state = "installed"
+installed_checksum = "sha256:988f7436738c1fbbb5de71fbad7115bf26e339a73d4598dcd12a3e2106108347"
+
+[items."agent/kb-maintainer"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:2b731f02e28f984b6af36891e40490464661b7dee1bda834547ede650411436b"
+
+[[items."agent/kb-maintainer".outputs]]
+target_root = ".agy"
+dest_path = "agents/kb-maintainer.md"
+state = "installed"
+installed_checksum = "sha256:7070efbc9591e355c814f90ad63e56d30389262405d8ccfebb4d3ea50116c082"
+
+[[items."agent/kb-maintainer".outputs]]
+target_root = ".mars"
+dest_path = "agents/kb-maintainer.md"
+state = "installed"
+installed_checksum = "sha256:7086b96460d3a8ffcb16fefa46f284c9078aa34e4ada07db49c3c6a06ecbffe7"
+
+[items."agent/mockup-dev"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:d84b0b782b2290e8c3e0ac604414cf38154500513f866c956d3961a8b10bbbd3"
+
+[[items."agent/mockup-dev".outputs]]
+target_root = ".agy"
+dest_path = "agents/mockup-dev.md"
+state = "installed"
+installed_checksum = "sha256:a67d8c1133af0c08e0c1cfe5f1aa8a8fb20bd45eac9da47a98ff5c026d1d8e2d"
+
+[[items."agent/mockup-dev".outputs]]
+target_root = ".claude"
+dest_path = "agents/mockup-dev.md"
+state = "installed"
+installed_checksum = "sha256:6e9c59aa8e909ad3405413f95e38630b92fbb91b218c58e188288c3b1e9b9ce9"
+
+[[items."agent/mockup-dev".outputs]]
+target_root = ".mars"
+dest_path = "agents/mockup-dev.md"
+state = "installed"
+installed_checksum = "sha256:a797be2ca356059515b8729c84e28fb14ff43dfc9f6859296efdbb3517d91c43"
+
+[items."agent/prober"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:e7b649a6dd7206579698893dd86ff2b7b919529842e63acaf799ae9d46717292"
+
+[[items."agent/prober".outputs]]
+target_root = ".agy"
+dest_path = "agents/prober.md"
+state = "installed"
+installed_checksum = "sha256:c3dd4861db8f249ed1e63348aab41c9f9dae46215d32f017e63be396096b14d9"
+
+[[items."agent/prober".outputs]]
+target_root = ".mars"
+dest_path = "agents/prober.md"
+state = "installed"
+installed_checksum = "sha256:e0a925a4f0e7d4077237b6917decb8351a54c27faa2bd452bb8d76cca16a024d"
+
+[items."agent/product-lead"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:8809df1a734646015720aad5385c7844cf92724682fc888e5c72a0bdf64c2211"
+
+[[items."agent/product-lead".outputs]]
+target_root = ".agy"
+dest_path = "agents/product-lead.md"
+state = "installed"
+installed_checksum = "sha256:15deaa84a8413e3d18d23ce832dcdc68d4c7caad214ef2ba43e1c1322a23baad"
+
+[[items."agent/product-lead".outputs]]
+target_root = ".mars"
+dest_path = "agents/product-lead.md"
+state = "installed"
+installed_checksum = "sha256:42cf401a2022f72d5afcd965b5d9e00afe6946998e0353ee643656fa50d89875"
+
+[items."agent/reviewer"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:c65b632d7fcba4753761ba8c706f9131f2938fd4cddc75c05453167dfe64de88"
+
+[[items."agent/reviewer".outputs]]
+target_root = ".agy"
+dest_path = "agents/reviewer.md"
+state = "installed"
+installed_checksum = "sha256:45da7f799053c52e9e0adbf3647c5cb7f3e8113582d574d3e904c2d7c62ad1a6"
+
+[[items."agent/reviewer".outputs]]
+target_root = ".claude"
+dest_path = "agents/reviewer.md"
+state = "installed"
+installed_checksum = "sha256:2c526d11b4dfba879f8ee5162a88022cc7b07a30984f136801ee4dc354daa929"
+
+[[items."agent/reviewer".outputs]]
+target_root = ".mars"
+dest_path = "agents/reviewer.md"
+state = "installed"
+installed_checksum = "sha256:16420a1ce4e6f79501d5d12a97b67619e4d00c6e172b965575b6494f1154e73c"
+
+[items."agent/routine-coder"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:a7beddef444cbfd3652fe955cf081941f93b5c5e4cbf29df440af746a0ad9454"
+
+[[items."agent/routine-coder".outputs]]
+target_root = ".agy"
+dest_path = "agents/routine-coder.md"
+state = "installed"
+installed_checksum = "sha256:2637c44c305739705dfd2f0439f87cef8c37e40b5f38b39d4cf049e5175e3f33"
+
+[[items."agent/routine-coder".outputs]]
+target_root = ".mars"
+dest_path = "agents/routine-coder.md"
+state = "installed"
+installed_checksum = "sha256:bdb6e7bd8a2d4f9b61efad7412304a11dc12a341a4d322c985d00204359a7fc7"
+
+[items."agent/session-miner"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:a49c1979242eebb1b7b3fcfc4ae1e7ed799dbc43eecb41f62451c49032c9f164"
+
+[[items."agent/session-miner".outputs]]
+target_root = ".agy"
+dest_path = "agents/session-miner.md"
+state = "installed"
+installed_checksum = "sha256:b33296c5bc8da13af69dee827c8d091ee35255a34beae32a433fd615bab4daba"
+
+[[items."agent/session-miner".outputs]]
+target_root = ".claude"
+dest_path = "agents/session-miner.md"
+state = "installed"
+installed_checksum = "sha256:0870a60840ff0eb0cd7f55e309aa3d7982220e3a36c57d1a16648f1d7210b773"
+
+[[items."agent/session-miner".outputs]]
+target_root = ".mars"
+dest_path = "agents/session-miner.md"
+state = "installed"
+installed_checksum = "sha256:fdb455286c897a64b5dd25c59977c3acb59af1453abad42e2e38e6f42d9a07c0"
+
+[items."agent/solo-dev"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:ca0ae4926a4a7ccde7f79bca61170e69778098f6ec33b5d7704682ee91ddb348"
+
+[[items."agent/solo-dev".outputs]]
+target_root = ".agy"
+dest_path = "agents/solo-dev.md"
+state = "installed"
+installed_checksum = "sha256:d34a8a569c9544830a5c916c755e6faa1d7a15e52c70287bb7f7c1fd2e6e7472"
+
+[[items."agent/solo-dev".outputs]]
+target_root = ".mars"
+dest_path = "agents/solo-dev.md"
+state = "installed"
+installed_checksum = "sha256:874932217a1902f822bb3c1f4cbfb28f430f646c0935729c6bde133517a10b10"
+
+[items."agent/source-researcher"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:fb21019e1c598d22c4ee465942b2cef57a4b7617676c47ad6c7c648b81a45a28"
+
+[[items."agent/source-researcher".outputs]]
+target_root = ".agy"
+dest_path = "agents/source-researcher.md"
+state = "installed"
+installed_checksum = "sha256:4b2e1ef8406ffdd636a6ccb68cde9b7a230a6a649eb502d7ef77dfd1bf25fc61"
+
+[[items."agent/source-researcher".outputs]]
+target_root = ".mars"
+dest_path = "agents/source-researcher.md"
+state = "installed"
+installed_checksum = "sha256:8642f322d4d9d8829f76f5d335eb7458157f043871629d076c71b24b0c9b3d71"
+
+[items."agent/subagent"]
+source = "meridian-base"
+kind = "agent"
+version = "v0.25.12"
+source_checksum = "sha256:6ce545696df5131bcaf9980349d881776a44acb9f9a00f98eab4130834265297"
+
+[[items."agent/subagent".outputs]]
+target_root = ".agy"
+dest_path = "agents/subagent.md"
+state = "installed"
+installed_checksum = "sha256:c86d81280795d1b806de4c578a61e11a166f83fea1834838feb022046a920bff"
+
+[[items."agent/subagent".outputs]]
+target_root = ".mars"
+dest_path = "agents/subagent.md"
+state = "installed"
+installed_checksum = "sha256:5e4f40e257960fe1e60764961ca3af2c56294cd528d076371226288ffab497a5"
+
+[items."agent/tech-lead"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:f0940f627b38303228bf29012c36d01c29eb10089e056e3cc2dc9b65a6137ea8"
+
+[[items."agent/tech-lead".outputs]]
+target_root = ".agy"
+dest_path = "agents/tech-lead.md"
+state = "installed"
+installed_checksum = "sha256:8e454c46728cb9f626e51c14101e60add4b8a8303ab2cf086f5c737dbc80deec"
+
+[[items."agent/tech-lead".outputs]]
+target_root = ".mars"
+dest_path = "agents/tech-lead.md"
+state = "installed"
+installed_checksum = "sha256:ff9edc052f63d502a546cd5059c2376f7815903b7f724f0706528e22e638e012"
+
+[items."agent/ux-lead"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:c5504fe1840e8b78d7888151670099654e7c5ffc3d859797718aa618402f3bcd"
+
+[[items."agent/ux-lead".outputs]]
+target_root = ".agy"
+dest_path = "agents/ux-lead.md"
+state = "installed"
+installed_checksum = "sha256:dbbb3d53fa7c43da0f01316e34e50e05379600be0b21658426507d5ceea95865"
+
+[[items."agent/ux-lead".outputs]]
+target_root = ".mars"
+dest_path = "agents/ux-lead.md"
+state = "installed"
+installed_checksum = "sha256:ebfc175be33de1607ac686e4eaee661cb4c505ff68f27eaff5794b4673590641"
+
+[items."agent/web-researcher"]
+source = "meridian-dev-workflow"
+kind = "agent"
+version = "v0.26.5"
+source_checksum = "sha256:35c1e18a8f80e27c79c0b395b8d820b763c5d616ba67d85a73c463bdc0a02d06"
+
+[[items."agent/web-researcher".outputs]]
+target_root = ".agy"
+dest_path = "agents/web-researcher.md"
+state = "installed"
+installed_checksum = "sha256:7ef292d700cc7632fe0fef56580cfab9baa04d5e934c3df41f99b979ec5ac480"
+
+[[items."agent/web-researcher".outputs]]
+target_root = ".mars"
+dest_path = "agents/web-researcher.md"
+state = "installed"
+installed_checksum = "sha256:8ba9561969157e6d158551e2b7fb0f536a917ab1ba5bde4b2aa8ec3c57a7681f"
+
+[items."bootstrap-doc/context-setup"]
+source = "meridian-base"
+kind = "bootstrapdoc"
+version = "v0.25.12"
+source_checksum = "sha256:661a72b41dd8157a0ad291e4354537701e8901c92f2b622141ea54ffe8db34da"
+
+[[items."bootstrap-doc/context-setup".outputs]]
+target_root = ".mars"
+dest_path = "bootstrap/context-setup/BOOTSTRAP.md"
+state = "installed"
+installed_checksum = "sha256:661a72b41dd8157a0ad291e4354537701e8901c92f2b622141ea54ffe8db34da"
+
+[items."bootstrap-doc/harness-setup"]
+source = "meridian-base"
+kind = "bootstrapdoc"
+version = "v0.25.12"
+source_checksum = "sha256:f0159824485203043981590c5cea8458d756c252e8f8d8a20493fe28f9002c20"
+
+[[items."bootstrap-doc/harness-setup".outputs]]
+target_root = ".mars"
+dest_path = "bootstrap/harness-setup/BOOTSTRAP.md"
+state = "installed"
+installed_checksum = "sha256:f0159824485203043981590c5cea8458d756c252e8f8d8a20493fe28f9002c20"
+
+[items."bootstrap-doc/meridian-guide"]
+source = "meridian-base"
+kind = "bootstrapdoc"
+version = "v0.25.12"
+source_checksum = "sha256:3bb969cebd502b30b850c3ad59f4d037df7bca5f6631d6cbf134ebef4737577e"
+
+[[items."bootstrap-doc/meridian-guide".outputs]]
+target_root = ".mars"
+dest_path = "bootstrap/meridian-guide/BOOTSTRAP.md"
+state = "installed"
+installed_checksum = "sha256:3bb969cebd502b30b850c3ad59f4d037df7bca5f6631d6cbf134ebef4737577e"
+
+[items."bootstrap-doc/project-knowledge"]
+source = "meridian-base"
+kind = "bootstrapdoc"
+version = "v0.25.12"
+source_checksum = "sha256:602357c5eb63b7b27d61bcf3d4d521c743949c5066612002a3ac968873da3eee"
+
+[[items."bootstrap-doc/project-knowledge".outputs]]
+target_root = ".mars"
+dest_path = "bootstrap/project-knowledge/BOOTSTRAP.md"
+state = "installed"
+installed_checksum = "sha256:602357c5eb63b7b27d61bcf3d4d521c743949c5066612002a3ac968873da3eee"
+
+[items."bootstrap-doc/workspace-setup"]
+source = "meridian-base"
+kind = "bootstrapdoc"
+version = "v0.25.12"
+source_checksum = "sha256:12cfc12a6df6683b0f1004648458fcc81ce16c0f2ecd4be713cfa5aabd93b373"
+
+[[items."bootstrap-doc/workspace-setup".outputs]]
+target_root = ".mars"
+dest_path = "bootstrap/workspace-setup/BOOTSTRAP.md"
+state = "installed"
+installed_checksum = "sha256:12cfc12a6df6683b0f1004648458fcc81ce16c0f2ecd4be713cfa5aabd93b373"
+
+[items."hook/context-autosync@agy"]
+source = "meridian-base"
+kind = "hook"
+source_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+source_path = "hooks/context-autosync"
+outputs = []
+
+[items."hook/context-autosync@claude"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+source_path = "hooks/context-autosync"
+
+[[items."hook/context-autosync@claude".outputs]]
+target_root = ".claude"
+dest_path = "hooks/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[[items."hook/context-autosync@claude".outputs]]
+target_root = ".mars"
+dest_path = "hooks/claude/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[items."hook/context-autosync@codex"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+source_path = "hooks/context-autosync"
+
+[[items."hook/context-autosync@codex".outputs]]
+target_root = ".codex"
+dest_path = "hooks/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[[items."hook/context-autosync@codex".outputs]]
+target_root = ".mars"
+dest_path = "hooks/codex/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[items."hook/context-autosync@opencode"]
+source = "meridian-base"
+kind = "hook"
+source_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+source_path = "hooks/context-autosync"
+outputs = []
+
+[items."hook/context-autosync@pi"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+source_path = "hooks/context-autosync"
+
+[[items."hook/context-autosync@pi".outputs]]
+target_root = ".mars"
+dest_path = "hooks/pi/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[[items."hook/context-autosync@pi".outputs]]
+target_root = ".pi"
+dest_path = "extensions/mars-context-autosync.hooks.ts"
+state = "installed"
+installed_checksum = "sha256:469c8b96440d68175e35e6bdf60cc6850cf15721c8a64de6fca58dee843c10b2"
+
+[[items."hook/context-autosync@pi".outputs]]
+target_root = ".pi"
+dest_path = "hooks/context-autosync"
+state = "installed"
+installed_checksum = "sha256:8c0f4ad42b3a9b9863fd3ed3c4545a442d5e57ead0052deb1d548cbca10d0428"
+
+[items."hook/deny-interactive-prompts@codex"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a5304e71014287555edc22f337f8632046458b77ef97e914d56de64484d4ff9d"
+source_path = "hooks/deny-interactive-prompts"
+
+[[items."hook/deny-interactive-prompts@codex".outputs]]
+target_root = ".codex"
+dest_path = "hooks/deny-interactive-prompts"
+state = "installed"
+installed_checksum = "sha256:a5304e71014287555edc22f337f8632046458b77ef97e914d56de64484d4ff9d"
+
+[[items."hook/deny-interactive-prompts@codex".outputs]]
+target_root = ".mars"
+dest_path = "hooks/codex/deny-interactive-prompts"
+state = "installed"
+installed_checksum = "sha256:a5304e71014287555edc22f337f8632046458b77ef97e914d56de64484d4ff9d"
+
+[items."hook/protect-tmux-server@agy"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+source_path = "hooks/protect-tmux-server"
+
+[[items."hook/protect-tmux-server@agy".outputs]]
+target_root = ".agy"
+dest_path = "hooks/mars-protect-tmux-server.hooks.json"
+state = "installed"
+installed_checksum = "sha256:46f5037dd64a2a434b60b3aceb0e66a87596c17788c984d836a5dbc4a310e6f9"
+
+[[items."hook/protect-tmux-server@agy".outputs]]
+target_root = ".agy"
+dest_path = "hooks/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@agy".outputs]]
+target_root = ".mars"
+dest_path = "hooks/agy/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[items."hook/protect-tmux-server@claude"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+source_path = "hooks/protect-tmux-server"
+
+[[items."hook/protect-tmux-server@claude".outputs]]
+target_root = ".claude"
+dest_path = "hooks/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@claude".outputs]]
+target_root = ".mars"
+dest_path = "hooks/claude/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[items."hook/protect-tmux-server@codex"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+source_path = "hooks/protect-tmux-server"
+
+[[items."hook/protect-tmux-server@codex".outputs]]
+target_root = ".codex"
+dest_path = "hooks/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@codex".outputs]]
+target_root = ".mars"
+dest_path = "hooks/codex/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[items."hook/protect-tmux-server@opencode"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+source_path = "hooks/protect-tmux-server"
+
+[[items."hook/protect-tmux-server@opencode".outputs]]
+target_root = ".mars"
+dest_path = "hooks/opencode/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@opencode".outputs]]
+target_root = ".opencode"
+dest_path = "hooks/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@opencode".outputs]]
+target_root = ".opencode"
+dest_path = "plugins/mars-protect-tmux-server.hooks.ts"
+state = "installed"
+installed_checksum = "sha256:79622f488f6d74bf83e03bfd89409b40a5b7fd453e5a15abce1efeec7ae03b4a"
+
+[items."hook/protect-tmux-server@pi"]
+source = "meridian-base"
+kind = "hook"
+version = "v0.25.12"
+source_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+source_path = "hooks/protect-tmux-server"
+
+[[items."hook/protect-tmux-server@pi".outputs]]
+target_root = ".mars"
+dest_path = "hooks/pi/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[[items."hook/protect-tmux-server@pi".outputs]]
+target_root = ".pi"
+dest_path = "extensions/mars-protect-tmux-server.hooks.ts"
+state = "installed"
+installed_checksum = "sha256:256a89668ec8c333dd18ed1957e872adb2112d0703e03df5335dc96e28ff92f3"
+
+[[items."hook/protect-tmux-server@pi".outputs]]
+target_root = ".pi"
+dest_path = "hooks/protect-tmux-server"
+state = "installed"
+installed_checksum = "sha256:a7244e193e905ea656b2979e5141a58041114e1e031544b8024d71a6a614dafe"
+
+[items."skill/agent-browser"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:aefe4baa994f48522944876c619386c84a86ba2ff83312a77dd7d6740fad9a36"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".agy"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:9854ed507fcecc2a81c48b566dcb5f47f144d14e07560e69f9079f9d02b4e48d"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".claude"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:9854ed507fcecc2a81c48b566dcb5f47f144d14e07560e69f9079f9d02b4e48d"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".codex"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:9854ed507fcecc2a81c48b566dcb5f47f144d14e07560e69f9079f9d02b4e48d"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".mars"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:aefe4baa994f48522944876c619386c84a86ba2ff83312a77dd7d6740fad9a36"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".opencode"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:9854ed507fcecc2a81c48b566dcb5f47f144d14e07560e69f9079f9d02b4e48d"
+
+[[items."skill/agent-browser".outputs]]
+target_root = ".pi"
+dest_path = "skills/agent-browser"
+state = "installed"
+installed_checksum = "sha256:9854ed507fcecc2a81c48b566dcb5f47f144d14e07560e69f9079f9d02b4e48d"
+
+[items."skill/agent-staffing"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:aff45f4360d0dd73915a5b59da0c0024fe566bb857cc52ec11444c85ca4eb014"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".agy"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:921cc8747a467837992e1a1b910b064bfa37c26d0531a9426ff8276c2e851c4d"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".claude"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:921cc8747a467837992e1a1b910b064bfa37c26d0531a9426ff8276c2e851c4d"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".codex"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:921cc8747a467837992e1a1b910b064bfa37c26d0531a9426ff8276c2e851c4d"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".mars"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:aff45f4360d0dd73915a5b59da0c0024fe566bb857cc52ec11444c85ca4eb014"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".opencode"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:921cc8747a467837992e1a1b910b064bfa37c26d0531a9426ff8276c2e851c4d"
+
+[[items."skill/agent-staffing".outputs]]
+target_root = ".pi"
+dest_path = "skills/agent-staffing"
+state = "installed"
+installed_checksum = "sha256:921cc8747a467837992e1a1b910b064bfa37c26d0531a9426ff8276c2e851c4d"
+
+[items."skill/architecture"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:567bcc9a8d1619a4e7cf8c89bb3e7490d20dbf66585a749b4a8bd1b38704ec21"
+
+[[items."skill/architecture".outputs]]
+target_root = ".agy"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:1e65cd2d96c5fdc494900c4285775c76fdc7aff11ee9a55ec0078b293fa6e86f"
+
+[[items."skill/architecture".outputs]]
+target_root = ".claude"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:1e65cd2d96c5fdc494900c4285775c76fdc7aff11ee9a55ec0078b293fa6e86f"
+
+[[items."skill/architecture".outputs]]
+target_root = ".codex"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:1e65cd2d96c5fdc494900c4285775c76fdc7aff11ee9a55ec0078b293fa6e86f"
+
+[[items."skill/architecture".outputs]]
+target_root = ".mars"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:567bcc9a8d1619a4e7cf8c89bb3e7490d20dbf66585a749b4a8bd1b38704ec21"
+
+[[items."skill/architecture".outputs]]
+target_root = ".opencode"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:1e65cd2d96c5fdc494900c4285775c76fdc7aff11ee9a55ec0078b293fa6e86f"
+
+[[items."skill/architecture".outputs]]
+target_root = ".pi"
+dest_path = "skills/architecture"
+state = "installed"
+installed_checksum = "sha256:1e65cd2d96c5fdc494900c4285775c76fdc7aff11ee9a55ec0078b293fa6e86f"
+
+[items."skill/architecture-map"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:64ff1e0d8f4a9c479785511f4fe255b052257fbf4f8dd8557ca92834c70e066d"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".agy"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:7f567c1c6c126255414fbff4dadde5ca0cefd4f61fd46b55becefc4725177daf"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".claude"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:7f567c1c6c126255414fbff4dadde5ca0cefd4f61fd46b55becefc4725177daf"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".codex"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:7f567c1c6c126255414fbff4dadde5ca0cefd4f61fd46b55becefc4725177daf"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".mars"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:64ff1e0d8f4a9c479785511f4fe255b052257fbf4f8dd8557ca92834c70e066d"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".opencode"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:7f567c1c6c126255414fbff4dadde5ca0cefd4f61fd46b55becefc4725177daf"
+
+[[items."skill/architecture-map".outputs]]
+target_root = ".pi"
+dest_path = "skills/architecture-map"
+state = "installed"
+installed_checksum = "sha256:7f567c1c6c126255414fbff4dadde5ca0cefd4f61fd46b55becefc4725177daf"
+
+[items."skill/atlas"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:1b6788bc8d5f2b045dadad859e23005b3e870081ea4a0a5c657b2e23672edd82"
+
+[[items."skill/atlas".outputs]]
+target_root = ".agy"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:a9aca69122b2c17306f0124f71ee517e75703c74e1909c7ab20d8bb03d105a3e"
+
+[[items."skill/atlas".outputs]]
+target_root = ".claude"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:a9aca69122b2c17306f0124f71ee517e75703c74e1909c7ab20d8bb03d105a3e"
+
+[[items."skill/atlas".outputs]]
+target_root = ".codex"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:a9aca69122b2c17306f0124f71ee517e75703c74e1909c7ab20d8bb03d105a3e"
+
+[[items."skill/atlas".outputs]]
+target_root = ".mars"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:1b6788bc8d5f2b045dadad859e23005b3e870081ea4a0a5c657b2e23672edd82"
+
+[[items."skill/atlas".outputs]]
+target_root = ".opencode"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:a9aca69122b2c17306f0124f71ee517e75703c74e1909c7ab20d8bb03d105a3e"
+
+[[items."skill/atlas".outputs]]
+target_root = ".pi"
+dest_path = "skills/atlas"
+state = "installed"
+installed_checksum = "sha256:a9aca69122b2c17306f0124f71ee517e75703c74e1909c7ab20d8bb03d105a3e"
+
+[items."skill/audit-simplify"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:8cf68d947fa55134c74f81ff7d99bc1047097853c50d31b023fd31a006490a51"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".agy"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:074f724e4de44a2636311155ffaeb50e95359db2f1897b45494ed5eb6f78bdbb"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".claude"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:074f724e4de44a2636311155ffaeb50e95359db2f1897b45494ed5eb6f78bdbb"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".codex"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:074f724e4de44a2636311155ffaeb50e95359db2f1897b45494ed5eb6f78bdbb"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".mars"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:8cf68d947fa55134c74f81ff7d99bc1047097853c50d31b023fd31a006490a51"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".opencode"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:074f724e4de44a2636311155ffaeb50e95359db2f1897b45494ed5eb6f78bdbb"
+
+[[items."skill/audit-simplify".outputs]]
+target_root = ".pi"
+dest_path = "skills/audit-simplify"
+state = "installed"
+installed_checksum = "sha256:074f724e4de44a2636311155ffaeb50e95359db2f1897b45494ed5eb6f78bdbb"
+
+[items."skill/code"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:1fc7a2dd9bb87a29654f8427c33948ebd025b408603fc8ba44574fc6d895e896"
+
+[[items."skill/code".outputs]]
+target_root = ".agy"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:7b7c245316efe306675104803989336eb57a1a777254d10d6fb3e8fa5d8d4228"
+
+[[items."skill/code".outputs]]
+target_root = ".claude"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:7b7c245316efe306675104803989336eb57a1a777254d10d6fb3e8fa5d8d4228"
+
+[[items."skill/code".outputs]]
+target_root = ".codex"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:7b7c245316efe306675104803989336eb57a1a777254d10d6fb3e8fa5d8d4228"
+
+[[items."skill/code".outputs]]
+target_root = ".mars"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:1fc7a2dd9bb87a29654f8427c33948ebd025b408603fc8ba44574fc6d895e896"
+
+[[items."skill/code".outputs]]
+target_root = ".opencode"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:7b7c245316efe306675104803989336eb57a1a777254d10d6fb3e8fa5d8d4228"
+
+[[items."skill/code".outputs]]
+target_root = ".pi"
+dest_path = "skills/code"
+state = "installed"
+installed_checksum = "sha256:7b7c245316efe306675104803989336eb57a1a777254d10d6fb3e8fa5d8d4228"
+
+[items."skill/correct"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:7bff2b1dba29673783ab59d20c5fb65fb7dd694f1017bff19159684dec988920"
+
+[[items."skill/correct".outputs]]
+target_root = ".agy"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:00fa9cdc510dd8ebc1fcf9af3b1150a33be6763811a674b90887d2f234e5c667"
+
+[[items."skill/correct".outputs]]
+target_root = ".claude"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:f4d30291f8c2d96d051275294cb64b931206ae58b5aea3436efbf986671a59d3"
+
+[[items."skill/correct".outputs]]
+target_root = ".codex"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:8cf9d75b111da54ce4489cdc59a97ae6286c650ca409dc2e438d14e89936f4c7"
+
+[[items."skill/correct".outputs]]
+target_root = ".mars"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:7bff2b1dba29673783ab59d20c5fb65fb7dd694f1017bff19159684dec988920"
+
+[[items."skill/correct".outputs]]
+target_root = ".opencode"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:00fa9cdc510dd8ebc1fcf9af3b1150a33be6763811a674b90887d2f234e5c667"
+
+[[items."skill/correct".outputs]]
+target_root = ".pi"
+dest_path = "skills/correct"
+state = "installed"
+installed_checksum = "sha256:e9b323e918b74efef5f06bfdb3828d38438392b061d4b2740ba434702ea0a0c5"
+
+[items."skill/design-craft"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:6849e6e357e064c9d86ce3a850e0597ff827e3208d21ac3cde1aab3147ac844f"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".agy"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:b33c706de28ca5482808ebbbadd5c5607bc9201abcf69955969e076c4b8ae560"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".claude"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:b33c706de28ca5482808ebbbadd5c5607bc9201abcf69955969e076c4b8ae560"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".codex"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:b33c706de28ca5482808ebbbadd5c5607bc9201abcf69955969e076c4b8ae560"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".mars"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:6849e6e357e064c9d86ce3a850e0597ff827e3208d21ac3cde1aab3147ac844f"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".opencode"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:b33c706de28ca5482808ebbbadd5c5607bc9201abcf69955969e076c4b8ae560"
+
+[[items."skill/design-craft".outputs]]
+target_root = ".pi"
+dest_path = "skills/design-craft"
+state = "installed"
+installed_checksum = "sha256:b33c706de28ca5482808ebbbadd5c5607bc9201abcf69955969e076c4b8ae560"
+
+[items."skill/dev-principles"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:8a8ea847516a055e0e836608c6a186ca4a29225a263f43e0e7375d2d7e196a39"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".agy"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:9809d5321619ed327b5db4b8f8cd59820e7642eb467b3f35336cd0d271610927"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".claude"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:9809d5321619ed327b5db4b8f8cd59820e7642eb467b3f35336cd0d271610927"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".codex"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:9809d5321619ed327b5db4b8f8cd59820e7642eb467b3f35336cd0d271610927"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".mars"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:8a8ea847516a055e0e836608c6a186ca4a29225a263f43e0e7375d2d7e196a39"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".opencode"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:9809d5321619ed327b5db4b8f8cd59820e7642eb467b3f35336cd0d271610927"
+
+[[items."skill/dev-principles".outputs]]
+target_root = ".pi"
+dest_path = "skills/dev-principles"
+state = "installed"
+installed_checksum = "sha256:9809d5321619ed327b5db4b8f8cd59820e7642eb467b3f35336cd0d271610927"
+
+[items."skill/dev-workflow"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:7279e9c9562c289ac4d27d72f4e99f78ff322d91295100a5711a0a6f2e923da3"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".agy"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:b6e63f10c3a294c2bdbdd51461f33134e67cf30cdc437b5a64576240c938c26b"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".claude"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:b6e63f10c3a294c2bdbdd51461f33134e67cf30cdc437b5a64576240c938c26b"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".codex"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:b6e63f10c3a294c2bdbdd51461f33134e67cf30cdc437b5a64576240c938c26b"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".mars"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:7279e9c9562c289ac4d27d72f4e99f78ff322d91295100a5711a0a6f2e923da3"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".opencode"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:b6e63f10c3a294c2bdbdd51461f33134e67cf30cdc437b5a64576240c938c26b"
+
+[[items."skill/dev-workflow".outputs]]
+target_root = ".pi"
+dest_path = "skills/dev-workflow"
+state = "installed"
+installed_checksum = "sha256:b6e63f10c3a294c2bdbdd51461f33134e67cf30cdc437b5a64576240c938c26b"
+
+[items."skill/diagnose"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:6e9c54c96196df4f28e0e052529c93a1173837e9699e2a197305a3a538042158"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".agy"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:12b75f0a884c322f39033c888270bb648f7243f0d1dfe980af329c060a8ac9e0"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".claude"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:12b75f0a884c322f39033c888270bb648f7243f0d1dfe980af329c060a8ac9e0"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".codex"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:12b75f0a884c322f39033c888270bb648f7243f0d1dfe980af329c060a8ac9e0"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".mars"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:6e9c54c96196df4f28e0e052529c93a1173837e9699e2a197305a3a538042158"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".opencode"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:12b75f0a884c322f39033c888270bb648f7243f0d1dfe980af329c060a8ac9e0"
+
+[[items."skill/diagnose".outputs]]
+target_root = ".pi"
+dest_path = "skills/diagnose"
+state = "installed"
+installed_checksum = "sha256:12b75f0a884c322f39033c888270bb648f7243f0d1dfe980af329c060a8ac9e0"
+
+[items."skill/explore-and-engage"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:f0a931429cf3ed599f58770c6623d0c7eea0fe7952042ddcf07093196ab290c4"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".agy"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:6ee9f7ea93030498c052294dfff58d1d1e1fd960d2f3e42bfffb47d9a0724e44"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".claude"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:6ee9f7ea93030498c052294dfff58d1d1e1fd960d2f3e42bfffb47d9a0724e44"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".codex"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:6ee9f7ea93030498c052294dfff58d1d1e1fd960d2f3e42bfffb47d9a0724e44"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".mars"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:f0a931429cf3ed599f58770c6623d0c7eea0fe7952042ddcf07093196ab290c4"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".opencode"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:6ee9f7ea93030498c052294dfff58d1d1e1fd960d2f3e42bfffb47d9a0724e44"
+
+[[items."skill/explore-and-engage".outputs]]
+target_root = ".pi"
+dest_path = "skills/explore-and-engage"
+state = "installed"
+installed_checksum = "sha256:6ee9f7ea93030498c052294dfff58d1d1e1fd960d2f3e42bfffb47d9a0724e44"
+
+[items."skill/grill"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:9567f09522d936c4a32e4fd8a3410997bbf35b77b86fe88173be0f65e3f23578"
+
+[[items."skill/grill".outputs]]
+target_root = ".agy"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:df9cfb1832af9fc58fba65689fbd525d67569279e4376f4f21aebfffff25a73a"
+
+[[items."skill/grill".outputs]]
+target_root = ".claude"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:df9cfb1832af9fc58fba65689fbd525d67569279e4376f4f21aebfffff25a73a"
+
+[[items."skill/grill".outputs]]
+target_root = ".codex"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:df9cfb1832af9fc58fba65689fbd525d67569279e4376f4f21aebfffff25a73a"
+
+[[items."skill/grill".outputs]]
+target_root = ".mars"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:9567f09522d936c4a32e4fd8a3410997bbf35b77b86fe88173be0f65e3f23578"
+
+[[items."skill/grill".outputs]]
+target_root = ".opencode"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:df9cfb1832af9fc58fba65689fbd525d67569279e4376f4f21aebfffff25a73a"
+
+[[items."skill/grill".outputs]]
+target_root = ".pi"
+dest_path = "skills/grill"
+state = "installed"
+installed_checksum = "sha256:df9cfb1832af9fc58fba65689fbd525d67569279e4376f4f21aebfffff25a73a"
+
+[items."skill/handoff"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:47572e11f2d586d9c0ed202b952ea554192da3bf099d59f95a299aca7522830e"
+
+[[items."skill/handoff".outputs]]
+target_root = ".agy"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:a36a332a34f2d90e69087faab51b907f067ca0c984c706d5b39295e8203b930e"
+
+[[items."skill/handoff".outputs]]
+target_root = ".claude"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:48ed148605e8197f5857a63663be896b6133434a93dda1d08e1c132f8caeb63d"
+
+[[items."skill/handoff".outputs]]
+target_root = ".codex"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:a36a332a34f2d90e69087faab51b907f067ca0c984c706d5b39295e8203b930e"
+
+[[items."skill/handoff".outputs]]
+target_root = ".mars"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:47572e11f2d586d9c0ed202b952ea554192da3bf099d59f95a299aca7522830e"
+
+[[items."skill/handoff".outputs]]
+target_root = ".opencode"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:a36a332a34f2d90e69087faab51b907f067ca0c984c706d5b39295e8203b930e"
+
+[[items."skill/handoff".outputs]]
+target_root = ".pi"
+dest_path = "skills/handoff"
+state = "installed"
+installed_checksum = "sha256:a36a332a34f2d90e69087faab51b907f067ca0c984c706d5b39295e8203b930e"
+
+[items."skill/information-architecture"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:663d5b70f204072737eba4aa33ddea9b992d171ca22efeccccdeeb3895e15b17"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".agy"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:8c8ba434c68a29a18f1ee253c770345f1492146312c62f23fafc752858132e1d"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".claude"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:8c8ba434c68a29a18f1ee253c770345f1492146312c62f23fafc752858132e1d"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".codex"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:8c8ba434c68a29a18f1ee253c770345f1492146312c62f23fafc752858132e1d"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".mars"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:663d5b70f204072737eba4aa33ddea9b992d171ca22efeccccdeeb3895e15b17"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".opencode"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:8c8ba434c68a29a18f1ee253c770345f1492146312c62f23fafc752858132e1d"
+
+[[items."skill/information-architecture".outputs]]
+target_root = ".pi"
+dest_path = "skills/information-architecture"
+state = "installed"
+installed_checksum = "sha256:8c8ba434c68a29a18f1ee253c770345f1492146312c62f23fafc752858132e1d"
+
+[items."skill/intent-modeling"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:829aa19ef90919ff912a9a2e42e1532daf3e0134ac731cc4b4f8e120e1ef3ce3"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".agy"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:87dd3014d5fe7b2c1452e1217b4a7bcf05ff3d01e14eed5a430b9deabbd10352"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".claude"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:87dd3014d5fe7b2c1452e1217b4a7bcf05ff3d01e14eed5a430b9deabbd10352"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".codex"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:87dd3014d5fe7b2c1452e1217b4a7bcf05ff3d01e14eed5a430b9deabbd10352"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".mars"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:829aa19ef90919ff912a9a2e42e1532daf3e0134ac731cc4b4f8e120e1ef3ce3"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".opencode"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:87dd3014d5fe7b2c1452e1217b4a7bcf05ff3d01e14eed5a430b9deabbd10352"
+
+[[items."skill/intent-modeling".outputs]]
+target_root = ".pi"
+dest_path = "skills/intent-modeling"
+state = "installed"
+installed_checksum = "sha256:87dd3014d5fe7b2c1452e1217b4a7bcf05ff3d01e14eed5a430b9deabbd10352"
+
+[items."skill/issues"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:01b48ae64c72be8ed6e0c85bff5e34904e0c8732caf35e080a30f9f60eb7d829"
+
+[[items."skill/issues".outputs]]
+target_root = ".agy"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:08756f4a7110bc1ab164a39870e0610eb993f850304bcd55f147c0563e1dcd78"
+
+[[items."skill/issues".outputs]]
+target_root = ".claude"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:08756f4a7110bc1ab164a39870e0610eb993f850304bcd55f147c0563e1dcd78"
+
+[[items."skill/issues".outputs]]
+target_root = ".codex"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:08756f4a7110bc1ab164a39870e0610eb993f850304bcd55f147c0563e1dcd78"
+
+[[items."skill/issues".outputs]]
+target_root = ".mars"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:01b48ae64c72be8ed6e0c85bff5e34904e0c8732caf35e080a30f9f60eb7d829"
+
+[[items."skill/issues".outputs]]
+target_root = ".opencode"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:08756f4a7110bc1ab164a39870e0610eb993f850304bcd55f147c0563e1dcd78"
+
+[[items."skill/issues".outputs]]
+target_root = ".pi"
+dest_path = "skills/issues"
+state = "installed"
+installed_checksum = "sha256:08756f4a7110bc1ab164a39870e0610eb993f850304bcd55f147c0563e1dcd78"
+
+[items."skill/knowledge-layers"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:926fd51a4bf5b2ba45f60649dc241805348afea384d87bc594b4888cdae47b1e"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".agy"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:1aaf571a0f7ecedb75a1ca97220da357bfeb412948d1480f1b5440d48ed2d924"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".claude"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:1aaf571a0f7ecedb75a1ca97220da357bfeb412948d1480f1b5440d48ed2d924"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".codex"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:1aaf571a0f7ecedb75a1ca97220da357bfeb412948d1480f1b5440d48ed2d924"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".mars"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:926fd51a4bf5b2ba45f60649dc241805348afea384d87bc594b4888cdae47b1e"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".opencode"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:1aaf571a0f7ecedb75a1ca97220da357bfeb412948d1480f1b5440d48ed2d924"
+
+[[items."skill/knowledge-layers".outputs]]
+target_root = ".pi"
+dest_path = "skills/knowledge-layers"
+state = "installed"
+installed_checksum = "sha256:1aaf571a0f7ecedb75a1ca97220da357bfeb412948d1480f1b5440d48ed2d924"
+
+[items."skill/llm-writing"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:5c49374054f1bcef39959773ef78c9d873f7b183cc2e0ca83879f311dbfd83c5"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".agy"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:4306dd671bf4da0ab0f206cf470c6c69dfffc6d98ec99ec349e633536577b180"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".claude"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:4306dd671bf4da0ab0f206cf470c6c69dfffc6d98ec99ec349e633536577b180"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".codex"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:4306dd671bf4da0ab0f206cf470c6c69dfffc6d98ec99ec349e633536577b180"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".mars"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:5c49374054f1bcef39959773ef78c9d873f7b183cc2e0ca83879f311dbfd83c5"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".opencode"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:4306dd671bf4da0ab0f206cf470c6c69dfffc6d98ec99ec349e633536577b180"
+
+[[items."skill/llm-writing".outputs]]
+target_root = ".pi"
+dest_path = "skills/llm-writing"
+state = "installed"
+installed_checksum = "sha256:4306dd671bf4da0ab0f206cf470c6c69dfffc6d98ec99ec349e633536577b180"
+
+[items."skill/md-validation"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:d5f560468bbaf45a51c37e338d66342db6e31bb7935278ee14789192258e2769"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".agy"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:ee19001244278af25af2c6d876fd7412bd4b9c1e247cbd231c1867ac4372ef4e"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".claude"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:ee19001244278af25af2c6d876fd7412bd4b9c1e247cbd231c1867ac4372ef4e"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".codex"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:ee19001244278af25af2c6d876fd7412bd4b9c1e247cbd231c1867ac4372ef4e"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".mars"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:d5f560468bbaf45a51c37e338d66342db6e31bb7935278ee14789192258e2769"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".opencode"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:ee19001244278af25af2c6d876fd7412bd4b9c1e247cbd231c1867ac4372ef4e"
+
+[[items."skill/md-validation".outputs]]
+target_root = ".pi"
+dest_path = "skills/md-validation"
+state = "installed"
+installed_checksum = "sha256:ee19001244278af25af2c6d876fd7412bd4b9c1e247cbd231c1867ac4372ef4e"
+
+[items."skill/merge-prep"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:7095c2bf81d4395e23bb21df13384c1bdb8f5d6dbba375c37629494927f72f1b"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".agy"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:ac8d9c900cb87601e38a468ceb9606f53cdfb790f5f709cedd44c706c262c252"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".claude"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:ac8d9c900cb87601e38a468ceb9606f53cdfb790f5f709cedd44c706c262c252"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".codex"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:ac8d9c900cb87601e38a468ceb9606f53cdfb790f5f709cedd44c706c262c252"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".mars"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:7095c2bf81d4395e23bb21df13384c1bdb8f5d6dbba375c37629494927f72f1b"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".opencode"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:ac8d9c900cb87601e38a468ceb9606f53cdfb790f5f709cedd44c706c262c252"
+
+[[items."skill/merge-prep".outputs]]
+target_root = ".pi"
+dest_path = "skills/merge-prep"
+state = "installed"
+installed_checksum = "sha256:ac8d9c900cb87601e38a468ceb9606f53cdfb790f5f709cedd44c706c262c252"
+
+[items."skill/parallel-execution"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:e0c9de3887c7777b8e9245812c1b9077c85772cc3d14513064bce73b49c3eb5c"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".agy"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:776babf82e10e36febc31a9cc82a4faed35a6129e8b602e92373c7c224a7e953"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".claude"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:776babf82e10e36febc31a9cc82a4faed35a6129e8b602e92373c7c224a7e953"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".codex"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:776babf82e10e36febc31a9cc82a4faed35a6129e8b602e92373c7c224a7e953"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".mars"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:e0c9de3887c7777b8e9245812c1b9077c85772cc3d14513064bce73b49c3eb5c"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".opencode"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:776babf82e10e36febc31a9cc82a4faed35a6129e8b602e92373c7c224a7e953"
+
+[[items."skill/parallel-execution".outputs]]
+target_root = ".pi"
+dest_path = "skills/parallel-execution"
+state = "installed"
+installed_checksum = "sha256:776babf82e10e36febc31a9cc82a4faed35a6129e8b602e92373c7c224a7e953"
+
+[items."skill/post-dev"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:03b5072c015e7005ad8c1360661d3d0375e0ffda7895a8ced786d644b7330c31"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".agy"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:6475fccc748546f1cf18da78e60cac0988ae8811ed8bf3d6969ac64b222419f1"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".claude"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:6475fccc748546f1cf18da78e60cac0988ae8811ed8bf3d6969ac64b222419f1"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".codex"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:6475fccc748546f1cf18da78e60cac0988ae8811ed8bf3d6969ac64b222419f1"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".mars"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:03b5072c015e7005ad8c1360661d3d0375e0ffda7895a8ced786d644b7330c31"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".opencode"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:6475fccc748546f1cf18da78e60cac0988ae8811ed8bf3d6969ac64b222419f1"
+
+[[items."skill/post-dev".outputs]]
+target_root = ".pi"
+dest_path = "skills/post-dev"
+state = "installed"
+installed_checksum = "sha256:6475fccc748546f1cf18da78e60cac0988ae8811ed8bf3d6969ac64b222419f1"
+
+[items."skill/pre-dev"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:136fc42ec9c4816bddd2a92f74a1cef899369d1ec494c158442369bc43fca2d1"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".agy"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:b87744822e084f7ca1ede758dfee38fa5c8732952f74d0c99de6db2d665f5cc6"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".claude"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:b87744822e084f7ca1ede758dfee38fa5c8732952f74d0c99de6db2d665f5cc6"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".codex"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:b87744822e084f7ca1ede758dfee38fa5c8732952f74d0c99de6db2d665f5cc6"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".mars"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:136fc42ec9c4816bddd2a92f74a1cef899369d1ec494c158442369bc43fca2d1"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".opencode"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:b87744822e084f7ca1ede758dfee38fa5c8732952f74d0c99de6db2d665f5cc6"
+
+[[items."skill/pre-dev".outputs]]
+target_root = ".pi"
+dest_path = "skills/pre-dev"
+state = "installed"
+installed_checksum = "sha256:b87744822e084f7ca1ede758dfee38fa5c8732952f74d0c99de6db2d665f5cc6"
+
+[items."skill/probe"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:d2a07adf7b4449d0a4cec3cbc3ae242a4bd6b1b9fe7be2cd7b440c36fbdf8d5f"
+
+[[items."skill/probe".outputs]]
+target_root = ".agy"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:2555cf81fbb49c6014fabe1941a5f9c88a0a19661872b3311763df7daaa8cc10"
+
+[[items."skill/probe".outputs]]
+target_root = ".claude"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:2555cf81fbb49c6014fabe1941a5f9c88a0a19661872b3311763df7daaa8cc10"
+
+[[items."skill/probe".outputs]]
+target_root = ".codex"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:2555cf81fbb49c6014fabe1941a5f9c88a0a19661872b3311763df7daaa8cc10"
+
+[[items."skill/probe".outputs]]
+target_root = ".mars"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:d2a07adf7b4449d0a4cec3cbc3ae242a4bd6b1b9fe7be2cd7b440c36fbdf8d5f"
+
+[[items."skill/probe".outputs]]
+target_root = ".opencode"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:2555cf81fbb49c6014fabe1941a5f9c88a0a19661872b3311763df7daaa8cc10"
+
+[[items."skill/probe".outputs]]
+target_root = ".pi"
+dest_path = "skills/probe"
+state = "installed"
+installed_checksum = "sha256:2555cf81fbb49c6014fabe1941a5f9c88a0a19661872b3311763df7daaa8cc10"
+
+[items."skill/qi-layer"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:53bd79917dfba235044e99d6da713f2c61486e9bc52243d19dcb5cba9b3933a3"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".agy"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:4d8bb9a2da993da6ffcd774f627fe64f6ab52a8aa684cf3ab438445fe8e2a911"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".claude"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:4d8bb9a2da993da6ffcd774f627fe64f6ab52a8aa684cf3ab438445fe8e2a911"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".codex"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:4d8bb9a2da993da6ffcd774f627fe64f6ab52a8aa684cf3ab438445fe8e2a911"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".mars"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:53bd79917dfba235044e99d6da713f2c61486e9bc52243d19dcb5cba9b3933a3"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".opencode"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:4d8bb9a2da993da6ffcd774f627fe64f6ab52a8aa684cf3ab438445fe8e2a911"
+
+[[items."skill/qi-layer".outputs]]
+target_root = ".pi"
+dest_path = "skills/qi-layer"
+state = "installed"
+installed_checksum = "sha256:4d8bb9a2da993da6ffcd774f627fe64f6ab52a8aa684cf3ab438445fe8e2a911"
+
+[items."skill/qi-maintenance"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:9747a54060e4bdbffaa9b33b6931edde8e1dd67659f25fedf68e5b06b1ae0426"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".agy"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:ae4b622dfcf6d58a6d75af417562a92e44798f04549382d3a0f38b08af38fa14"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".claude"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:d15b588bf3d174905083a71f7b8d7e7033ce35ec207dcb3d779650a7db5e3a28"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".codex"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:744a7204d004007a4499058a506a84a61b5ad309cca964ed2c86f28b4bb5da90"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".mars"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:9747a54060e4bdbffaa9b33b6931edde8e1dd67659f25fedf68e5b06b1ae0426"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".opencode"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:ae4b622dfcf6d58a6d75af417562a92e44798f04549382d3a0f38b08af38fa14"
+
+[[items."skill/qi-maintenance".outputs]]
+target_root = ".pi"
+dest_path = "skills/qi-maintenance"
+state = "installed"
+installed_checksum = "sha256:d15b588bf3d174905083a71f7b8d7e7033ce35ec207dcb3d779650a7db5e3a28"
+
+[items."skill/research-web"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:c5c0914b9f4204d767f5217c964173c868590eb0aa7b064af20f160625cc119b"
+
+[[items."skill/research-web".outputs]]
+target_root = ".agy"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:5a005d876047c68ddddfee99f140f897629e590a2c2c06a2537ebaec5a40d93f"
+
+[[items."skill/research-web".outputs]]
+target_root = ".claude"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:ecc491e6b743440537551c210e4ecd988920add23b2e46154dff1171f1cf154a"
+
+[[items."skill/research-web".outputs]]
+target_root = ".codex"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:b0e8b4594b8f10e80f9e1561858929f37e19c6e43cd99400f98cb659d1183cd4"
+
+[[items."skill/research-web".outputs]]
+target_root = ".mars"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:c5c0914b9f4204d767f5217c964173c868590eb0aa7b064af20f160625cc119b"
+
+[[items."skill/research-web".outputs]]
+target_root = ".opencode"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:5a005d876047c68ddddfee99f140f897629e590a2c2c06a2537ebaec5a40d93f"
+
+[[items."skill/research-web".outputs]]
+target_root = ".pi"
+dest_path = "skills/research-web"
+state = "installed"
+installed_checksum = "sha256:ecc491e6b743440537551c210e4ecd988920add23b2e46154dff1171f1cf154a"
+
+[items."skill/review"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:f7547f4cab69488c85176bb6ceb358ef175645b5306e819523e283c951ec86ce"
+
+[[items."skill/review".outputs]]
+target_root = ".agy"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:961f551849525f1b56811df9d2f85d7bdb64fe44570f24e0710f5dde57b60a40"
+
+[[items."skill/review".outputs]]
+target_root = ".claude"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:961f551849525f1b56811df9d2f85d7bdb64fe44570f24e0710f5dde57b60a40"
+
+[[items."skill/review".outputs]]
+target_root = ".codex"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:961f551849525f1b56811df9d2f85d7bdb64fe44570f24e0710f5dde57b60a40"
+
+[[items."skill/review".outputs]]
+target_root = ".mars"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:f7547f4cab69488c85176bb6ceb358ef175645b5306e819523e283c951ec86ce"
+
+[[items."skill/review".outputs]]
+target_root = ".opencode"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:961f551849525f1b56811df9d2f85d7bdb64fe44570f24e0710f5dde57b60a40"
+
+[[items."skill/review".outputs]]
+target_root = ".pi"
+dest_path = "skills/review"
+state = "installed"
+installed_checksum = "sha256:961f551849525f1b56811df9d2f85d7bdb64fe44570f24e0710f5dde57b60a40"
+
+[items."skill/review-alignment"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:ba3059966767b81c9245d64cc15a222f8605f9edb0c67e60f07c0924a73813c0"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".agy"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:3d8e1e60a4731ae1da3ba6ab4a04f9ab8b0159bcbd9e8e8006dab554dfe64074"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".claude"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:3d8e1e60a4731ae1da3ba6ab4a04f9ab8b0159bcbd9e8e8006dab554dfe64074"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".codex"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:3d8e1e60a4731ae1da3ba6ab4a04f9ab8b0159bcbd9e8e8006dab554dfe64074"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".mars"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:ba3059966767b81c9245d64cc15a222f8605f9edb0c67e60f07c0924a73813c0"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".opencode"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:3d8e1e60a4731ae1da3ba6ab4a04f9ab8b0159bcbd9e8e8006dab554dfe64074"
+
+[[items."skill/review-alignment".outputs]]
+target_root = ".pi"
+dest_path = "skills/review-alignment"
+state = "installed"
+installed_checksum = "sha256:3d8e1e60a4731ae1da3ba6ab4a04f9ab8b0159bcbd9e8e8006dab554dfe64074"
+
+[items."skill/shared-dao"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:e2e21b31c505ae7ef4ea53b8a345d38e573c1a1673650f61d1e1df20f3622b98"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".agy"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:1e54e4f17aaf1309c7c3d15335a605723b6c19f67f2c0b859c1d914115e0bcf1"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".claude"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:1e54e4f17aaf1309c7c3d15335a605723b6c19f67f2c0b859c1d914115e0bcf1"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".codex"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:1e54e4f17aaf1309c7c3d15335a605723b6c19f67f2c0b859c1d914115e0bcf1"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".mars"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:e2e21b31c505ae7ef4ea53b8a345d38e573c1a1673650f61d1e1df20f3622b98"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".opencode"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:1e54e4f17aaf1309c7c3d15335a605723b6c19f67f2c0b859c1d914115e0bcf1"
+
+[[items."skill/shared-dao".outputs]]
+target_root = ".pi"
+dest_path = "skills/shared-dao"
+state = "installed"
+installed_checksum = "sha256:1e54e4f17aaf1309c7c3d15335a605723b6c19f67f2c0b859c1d914115e0bcf1"
+
+[items."skill/shared-workspace"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:3dbd489f4539e7852b9acfd4e8cb4aaa0a228a8de8e10f76d98abaf75cda51e5"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".agy"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:08ff600c44fc98d772b74fb8a0a6d67b11f7d23655a1f0a4ac39006ad8976458"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".claude"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:08ff600c44fc98d772b74fb8a0a6d67b11f7d23655a1f0a4ac39006ad8976458"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".codex"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:08ff600c44fc98d772b74fb8a0a6d67b11f7d23655a1f0a4ac39006ad8976458"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".mars"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:3dbd489f4539e7852b9acfd4e8cb4aaa0a228a8de8e10f76d98abaf75cda51e5"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".opencode"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:08ff600c44fc98d772b74fb8a0a6d67b11f7d23655a1f0a4ac39006ad8976458"
+
+[[items."skill/shared-workspace".outputs]]
+target_root = ".pi"
+dest_path = "skills/shared-workspace"
+state = "installed"
+installed_checksum = "sha256:08ff600c44fc98d772b74fb8a0a6d67b11f7d23655a1f0a4ac39006ad8976458"
+
+[items."skill/solo-dev"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:b45585bfca73f80cc6f59bd05c2bbb485c4a05bec4ec9dd72b42dfaf95e82eaf"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".agy"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:ad3832b2392529f533b39a985b3940f34f4666bea6d4a18084dfab3b5bca0734"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".claude"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:dfca97eb39e278cb27477cf8c88545fe0280c609df07940fbb0982ea8837260d"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".codex"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:331bac66a46fd7cd65c5e74f162b84fdbff2288322f658ab0b994e511f8a3643"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".mars"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:b45585bfca73f80cc6f59bd05c2bbb485c4a05bec4ec9dd72b42dfaf95e82eaf"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".opencode"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:ad3832b2392529f533b39a985b3940f34f4666bea6d4a18084dfab3b5bca0734"
+
+[[items."skill/solo-dev".outputs]]
+target_root = ".pi"
+dest_path = "skills/solo-dev"
+state = "installed"
+installed_checksum = "sha256:dfca97eb39e278cb27477cf8c88545fe0280c609df07940fbb0982ea8837260d"
+
+[items."skill/source-study"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:8a6a1c03f3d9ea5a1077ac43d3c3e6da47099ddf890111a0f60c825ede60821a"
+
+[[items."skill/source-study".outputs]]
+target_root = ".agy"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8d74d9c56d4404edbbce852104dd224b4931763734f492187738d832707d46cd"
+
+[[items."skill/source-study".outputs]]
+target_root = ".claude"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8d74d9c56d4404edbbce852104dd224b4931763734f492187738d832707d46cd"
+
+[[items."skill/source-study".outputs]]
+target_root = ".codex"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8d74d9c56d4404edbbce852104dd224b4931763734f492187738d832707d46cd"
+
+[[items."skill/source-study".outputs]]
+target_root = ".mars"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8a6a1c03f3d9ea5a1077ac43d3c3e6da47099ddf890111a0f60c825ede60821a"
+
+[[items."skill/source-study".outputs]]
+target_root = ".opencode"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8d74d9c56d4404edbbce852104dd224b4931763734f492187738d832707d46cd"
+
+[[items."skill/source-study".outputs]]
+target_root = ".pi"
+dest_path = "skills/source-study"
+state = "installed"
+installed_checksum = "sha256:8d74d9c56d4404edbbce852104dd224b4931763734f492187738d832707d46cd"
+
+[items."skill/tech-docs"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:e9422f5424818c7c97d4f1ab6727836b840396ced845dcc58ded3f17dec23b47"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".agy"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:06569ef1d324fc2463bf2da7cbef49c2ce3dbae09052d5b2ef3b1d4f4754d1e7"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".claude"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:06569ef1d324fc2463bf2da7cbef49c2ce3dbae09052d5b2ef3b1d4f4754d1e7"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".codex"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:06569ef1d324fc2463bf2da7cbef49c2ce3dbae09052d5b2ef3b1d4f4754d1e7"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".mars"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:e9422f5424818c7c97d4f1ab6727836b840396ced845dcc58ded3f17dec23b47"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".opencode"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:06569ef1d324fc2463bf2da7cbef49c2ce3dbae09052d5b2ef3b1d4f4754d1e7"
+
+[[items."skill/tech-docs".outputs]]
+target_root = ".pi"
+dest_path = "skills/tech-docs"
+state = "installed"
+installed_checksum = "sha256:06569ef1d324fc2463bf2da7cbef49c2ce3dbae09052d5b2ef3b1d4f4754d1e7"
+
+[items."skill/test-architecture"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:3147d6cfd397f77f198437f5a371a67ec9b89b21702159eb18119b89fd051543"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".agy"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3ababa93f73b625c73e7b6b4e75dcb55fbc5b8179c13dc48fc7f53b42a3ed914"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".claude"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3ababa93f73b625c73e7b6b4e75dcb55fbc5b8179c13dc48fc7f53b42a3ed914"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".codex"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3ababa93f73b625c73e7b6b4e75dcb55fbc5b8179c13dc48fc7f53b42a3ed914"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".mars"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3147d6cfd397f77f198437f5a371a67ec9b89b21702159eb18119b89fd051543"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".opencode"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3ababa93f73b625c73e7b6b4e75dcb55fbc5b8179c13dc48fc7f53b42a3ed914"
+
+[[items."skill/test-architecture".outputs]]
+target_root = ".pi"
+dest_path = "skills/test-architecture"
+state = "installed"
+installed_checksum = "sha256:3ababa93f73b625c73e7b6b4e75dcb55fbc5b8179c13dc48fc7f53b42a3ed914"
+
+[items."skill/testing"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:323c0258283fee3e02a92e16477b705809f2297b48c9c407dd0a2db1be91b9b8"
+
+[[items."skill/testing".outputs]]
+target_root = ".agy"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:36f4eca34be94e728e63efd4fe367fa640e28ccb787543572e2e25254a960ed4"
+
+[[items."skill/testing".outputs]]
+target_root = ".claude"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:36f4eca34be94e728e63efd4fe367fa640e28ccb787543572e2e25254a960ed4"
+
+[[items."skill/testing".outputs]]
+target_root = ".codex"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:36f4eca34be94e728e63efd4fe367fa640e28ccb787543572e2e25254a960ed4"
+
+[[items."skill/testing".outputs]]
+target_root = ".mars"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:323c0258283fee3e02a92e16477b705809f2297b48c9c407dd0a2db1be91b9b8"
+
+[[items."skill/testing".outputs]]
+target_root = ".opencode"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:36f4eca34be94e728e63efd4fe367fa640e28ccb787543572e2e25254a960ed4"
+
+[[items."skill/testing".outputs]]
+target_root = ".pi"
+dest_path = "skills/testing"
+state = "installed"
+installed_checksum = "sha256:36f4eca34be94e728e63efd4fe367fa640e28ccb787543572e2e25254a960ed4"
+
+[items."skill/ui-implementation"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:3b13fe954675eddb75ad916d5f06fb178f4b46194cf44c86f8235792c0614a72"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".agy"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:cdaa931508d4c87043bb6e1d96ca2d6bb890e907a69b72037955ead2dfef6a33"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".claude"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:cdaa931508d4c87043bb6e1d96ca2d6bb890e907a69b72037955ead2dfef6a33"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".codex"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:cdaa931508d4c87043bb6e1d96ca2d6bb890e907a69b72037955ead2dfef6a33"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".mars"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:3b13fe954675eddb75ad916d5f06fb178f4b46194cf44c86f8235792c0614a72"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".opencode"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:cdaa931508d4c87043bb6e1d96ca2d6bb890e907a69b72037955ead2dfef6a33"
+
+[[items."skill/ui-implementation".outputs]]
+target_root = ".pi"
+dest_path = "skills/ui-implementation"
+state = "installed"
+installed_checksum = "sha256:cdaa931508d4c87043bb6e1d96ca2d6bb890e907a69b72037955ead2dfef6a33"
+
+[items."skill/uxdev"]
+source = "meridian-dev-workflow"
+kind = "skill"
+version = "v0.26.5"
+source_checksum = "sha256:8838b76ff241259e0ade8a316557184430e6b9f1716e88dc36158f352c0bdd39"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".agy"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:e399f651acf7fb45843ad7da9700eb3c0818d86ce6dfdcd7eb8092aa50de02b3"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".claude"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:e399f651acf7fb45843ad7da9700eb3c0818d86ce6dfdcd7eb8092aa50de02b3"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".codex"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:e399f651acf7fb45843ad7da9700eb3c0818d86ce6dfdcd7eb8092aa50de02b3"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".mars"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:8838b76ff241259e0ade8a316557184430e6b9f1716e88dc36158f352c0bdd39"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".opencode"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:e399f651acf7fb45843ad7da9700eb3c0818d86ce6dfdcd7eb8092aa50de02b3"
+
+[[items."skill/uxdev".outputs]]
+target_root = ".pi"
+dest_path = "skills/uxdev"
+state = "installed"
+installed_checksum = "sha256:e399f651acf7fb45843ad7da9700eb3c0818d86ce6dfdcd7eb8092aa50de02b3"
+
+[items."skill/work-artifacts"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:76eefb5043a74910a8cc08b80506a2cbe032b4a90e5f5a64d92f829b4a8fd527"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".agy"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:c3144906210172762288be9eb8d6c94acac41a630440959897771ee202d3b182"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".claude"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:c3144906210172762288be9eb8d6c94acac41a630440959897771ee202d3b182"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".codex"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:c3144906210172762288be9eb8d6c94acac41a630440959897771ee202d3b182"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".mars"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:76eefb5043a74910a8cc08b80506a2cbe032b4a90e5f5a64d92f829b4a8fd527"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".opencode"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:c3144906210172762288be9eb8d6c94acac41a630440959897771ee202d3b182"
+
+[[items."skill/work-artifacts".outputs]]
+target_root = ".pi"
+dest_path = "skills/work-artifacts"
+state = "installed"
+installed_checksum = "sha256:c3144906210172762288be9eb8d6c94acac41a630440959897771ee202d3b182"
+
+[items."skill/zoom-out"]
+source = "meridian-base"
+kind = "skill"
+version = "v0.25.12"
+source_checksum = "sha256:bb47bba5c546bb66a5d777aac254473052d60304efc4c800b6c0df1172d13d92"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".agy"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:4c8123ac78aef5dc8bf2db5bee53e7194aaf04e204897a9daa52bde98a66c0ca"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".claude"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:4c8123ac78aef5dc8bf2db5bee53e7194aaf04e204897a9daa52bde98a66c0ca"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".codex"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:4c8123ac78aef5dc8bf2db5bee53e7194aaf04e204897a9daa52bde98a66c0ca"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".mars"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:bb47bba5c546bb66a5d777aac254473052d60304efc4c800b6c0df1172d13d92"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".opencode"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:4c8123ac78aef5dc8bf2db5bee53e7194aaf04e204897a9daa52bde98a66c0ca"
+
+[[items."skill/zoom-out".outputs]]
+target_root = ".pi"
+dest_path = "skills/zoom-out"
+state = "installed"
+installed_checksum = "sha256:4c8123ac78aef5dc8bf2db5bee53e7194aaf04e204897a9daa52bde98a66c0ca"
+
+[config_entries.".agy"."hook-entry:protect-tmux-server"]
+emitted_json = '''{"PreToolUse":[{"hooks":[{"command":"m='meridian'; command -v \"$m\" >/dev/null || { echo \"mars hook: $m not found; run mars sync\" >&2; exit 1; }; exec \"$m\" 'mars' hook run --harness agy --event PreToolUse --on-failure block 'hooks/mars-protect-tmux-server.hooks.json'","timeout":11,"type":"command"}],"matcher":"run_command"}]}'''
+
+[config_entries.".agy"."manifest:name"]
+emitted_json = '"mars-openui-gpui"'
+
+[config_entries.".agy"."manifest:version"]
+emitted_json = '"1.0.0"'
+
+[config_entries.".agy"."pointer:.agy"]
+emitted_json = '{"path":".agy"}'
+
+[config_entries.".claude"."hook:PreToolUse:protect-tmux-server"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.claude/hooks/protect-tmux-server/run.sh\"","if":"Bash(*tmux*)","onFailure":"block","timeout":10,"type":"command"}],"matcher":"Bash"}]'
+
+[config_entries.".claude"."hook:SessionEnd:context-autosync"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.claude/hooks/context-autosync/run.sh\"","timeout":10,"type":"command"}]}]'
+
+[config_entries.".claude"."hook:SubagentStop:context-autosync"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.claude/hooks/context-autosync/run.sh\"","timeout":10,"type":"command"}]}]'
+
+[config_entries.".codex"."hook:PreToolUse:deny-interactive-prompts"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.codex/hooks/deny-interactive-prompts/run.sh\"","type":"command"}],"matcher":"Bash"}]'
+
+[config_entries.".codex"."hook:PreToolUse:protect-tmux-server"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.codex/hooks/protect-tmux-server/run.sh\"","if":"Bash(*tmux*)","onFailure":"block","timeout":10,"type":"command"}],"matcher":"Bash"}]'
+
+[config_entries.".codex"."hook:SessionEnd:context-autosync"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.codex/hooks/context-autosync/run.sh\"","timeout":10,"type":"command"}]}]'
+
+[config_entries.".codex"."hook:SubagentStop:context-autosync"]
+emitted_json = '[{"hooks":[{"command":"bash \"/home/jimyao/gitrepos/openui-gpui/.codex/hooks/context-autosync/run.sh\"","timeout":10,"type":"command"}]}]'
+
+[dependency_model_aliases.argon]
+description = "Creative writing and editing long manuscripts."
+prompting = "Send the text inline and take text back: its tool calling is unreliable."
+match = ["*gemini*argon*"]
+exclude = [
+    "*image*",
+    "*tts*",
+    "*live*",
+    "*contributor*",
+]
+
+[dependency_model_aliases.argon-contributor]
+harness = "opencode"
+description = "`argon` on a free endpoint that may train on your prompts; never for manuscripts the author hasn't cleared."
+model = "opencode-go/gemini-4-argon-contributor"
+provider = "opencode-go"
+
+[dependency_model_aliases.astra]
+harness = "codex"
+description = "Pick for problems that need proof or unusual persistence: deep debugging, regressions, exhaustive edge cases, security, and tricky shell and environment work. Expensive and slow."
+prompting = "Scope the brief tightly and name what it must not touch: targeted fixes tend to sprawl."
+default_effort = "high"
+match = ["gpt-*-astra"]
+
+[dependency_model_aliases.composer]
+description = "Cheap coder for bounded edits, tests and implementing a settled plan."
+model = "composer-2.5"
+provider = "cursor"
+
+[dependency_model_aliases.deepseek]
+description = "Cheap coder for bounded repo changes, tool loops and bulk drafting."
+prompting = "Keep the task bounded, and give the outcome, context, constraints and verification evidence rather than prescribing each edit: long sessions drift into overthinking and tool-call loops."
+default_effort = "high"
+match = ["deepseek*flash*"]
+exclude = [
+    "*/*",
+    "*:*",
+    "*vision*",
+    "*exp*",
+]
+
+[dependency_model_aliases.deepseekpro]
+description = "Legacy alias for `deepseek`."
+default_effort = "high"
+match = ["deepseek*pro*"]
+exclude = [
+    "*/*",
+    "*:*",
+    "*flash*",
+]
+
+[dependency_model_aliases.fable]
+harness = "claude"
+description = "Pick only for rare, high-stakes step-back work: a second opinion on whether the design is right at all. Slowest, with heavy token use."
+default_effort = "high"
+match = ["claude*fable*"]
+exclude = ["*:*"]
+
+[dependency_model_aliases.glm]
+description = "Open-weight coder for backend, repo-scale work and 3D builds; mid-pack on frontend UI and design taste."
+default_effort = "high"
+match = ["glm-*"]
+exclude = [
+    "*/*",
+    "*:*",
+    "*flash*",
+]
+
+[dependency_model_aliases.grok]
+harness = "opencode"
+description = "Long-horizon coding and knowledge work. Slow."
+default_effort = "high"
+provider = "xai"
+match = ["grok-*"]
+exclude = [
+    "*-imagine-*",
+    "*-image*",
+    "*-video*",
+    "grok-build-*",
+]
+
+[dependency_model_aliases.haiku]
+harness = "claude"
+description = "Summaries, classification, notes and light parallel subagents."
+match = ["claude*haiku*"]
+exclude = ["*:*"]
+
+[dependency_model_aliases.hydrogen]
+description = "Fast, cheap worker for agentic coding, UI builds and tool loops."
+note = "Keep effort low or medium: more thinking loses its speed and risks timeouts."
+match = ["*gemini*hydrogen*"]
+exclude = [
+    "*image*",
+    "*tts*",
+    "*live*",
+    "*contributor*",
+]
+
+[dependency_model_aliases.kimi]
+harness = "opencode"
+description = "Long coding and research over large inputs; good at frontend. Slow."
+default_effort = "high"
+model = "kimi-k3"
+
+[dependency_model_aliases.luna]
+harness = "codex"
+description = "Cheap general worker for bounded implementation, exploration and summaries."
+prompting = "State the goal, constraints, expected output shape and verification evidence, then check its claims: it can overstate what it verified."
+match = ["gpt-*-luna"]
+
+[dependency_model_aliases.muse]
+harness = "opencode"
+description = "Coding and computer use on simpler and UI tasks."
+model = "muse-spark-1.3"
+
+[dependency_model_aliases.muse-contributor]
+harness = "opencode"
+description = "`muse` on a free endpoint that may train on your prompts; use only when that's acceptable."
+model = "opencode-go/muse-spark-1.3-contributor"
+provider = "opencode-go"
+
+[dependency_model_aliases.neon]
+description = "Pick to carry out instructions exactly; for fixes, refinements, and cleanup that simplifies code (deleting duplication and dead code); for frontend and UX work and judging how an interaction feels; for user-facing writing. Fine at architecture."
+prompting = "Ask it to report what it changed and what it did not verify, and have its work reviewed: it can make mistakes without saying so. Ask for plain, user-facing wording when the output is read by people."
+note = "Avoid low effort; xhigh is slow and verbose."
+default_effort = "high"
+match = ["*gemini*neon*"]
+exclude = [
+    "*image*",
+    "*tts*",
+    "*live*",
+    "*contributor*",
+    "*orchestrator*",
+]
+
+[dependency_model_aliases.opus]
+harness = "claude"
+description = "Pick for most work: orchestration, implementation, review, writing and long sessions."
+prompting = "Mark what is decided as settled, name what it may do without asking, and say which guardrails are unwanted: otherwise it reopens decisions, asks for confirmation it doesn't need, and adds guardrails nobody asked for."
+default_effort = "high"
+match = ["claude*opus*"]
+exclude = ["*:*"]
+
+[dependency_model_aliases.sol]
+harness = "codex"
+description = "Pick for long implementation that needs brute strength and for hard technical analysis; reliable on server work. Slow."
+prompting = "State the goal, relevant context, expected output shape, a finish line it can check, and the rules that bind it, then verify its claims: it works best from outcomes, not step-by-step edits, and can stop early or drift from rules it was given."
+match = ["gpt-*-sol"]
+
+[dependency_model_aliases.sonnet]
+harness = "claude"
+description = "Daily implementation, frontend polish, documents and bounded review."
+note = "Stay at medium or high effort: xhigh and max scope-creep with self-started reviews."
+default_effort = "high"
+match = ["claude*sonnet*"]
+exclude = ["*:*"]
+
+[dependency_model_aliases.terra]
+harness = "codex"
+description = "Fast computer use and clear technical writing."
+prompting = "Give it all the context the task needs: it runs as a subagent without yours."
+match = ["gpt-*-terra"]

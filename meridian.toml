@@ -1,0 +1,127 @@
+# Meridian configuration.
+# All values shown are built-in defaults. Uncomment to override.
+# Environment variables (MERIDIAN_*) take precedence over file values.
+
+# -- Execution defaults -----------------------------------------------------
+[defaults]
+# Maximum agent nesting depth (int).
+# max_depth = 3
+# -- Timeout behavior -------------------------------------------------------
+[timeouts]
+# Grace period before force-killing processes (float minutes).
+# kill_grace_minutes = 0.03333333333333333
+# Max minutes to wait for guardrail checks.
+# guardrail_minutes = 0.5
+# Max minutes to wait on run completion operations.
+# wait_minutes = 30.0
+# Max minutes for backend boot, connection, and session handshake.
+# startup_minutes = 5.0
+
+# -- Spawn behavior ---------------------------------------------------------
+[spawn]
+# Per-spawn overrides for wait yield (also accepted under [timeouts]).
+# default_wait_yield_seconds = 3000.0
+# min_wait_yield_seconds = 30.0
+# Harnesses blocked from headless `meridian spawn`. Empty allows every harness.
+# deny_headless_harnesses = ["claude"]
+# Offer Meridian's explorer, session-miner and web-researcher agents.
+# builtin_agents = true
+
+# Models: use -m, an agent's models list or a Mars alias.
+# Per-harness model keys have been removed; they never selected launch models.
+
+# -- Primary agent defaults -------------------------------------------------
+[primary]
+# Default agent profile launched when running `meridian` without `-a`.
+# Without this, meridian launches with no profile.
+# agent = ""
+# Model override for the primary agent.
+# model = ""
+# Harness override for the primary agent.
+# harness = ""
+# Context compaction threshold for the primary agent (int 1-100).
+# autocompact = 65
+# Effort level for the primary agent.
+# effort = ""
+# Sandbox policy for the primary agent.
+# sandbox = ""
+# Approval mode for the primary agent.
+# approval = ""
+# Timeout for the primary agent (minutes).
+# timeout = 30.0
+
+# -- Output streaming -------------------------------------------------------
+[output]
+# Event categories shown while streaming output.
+# show = ["lifecycle", "sub-run", "error", "system"]
+# Output verbosity preset (quiet, normal, verbose, debug).
+# verbosity = ""
+# Output format (text, json).
+# format = "text"
+
+# -- Idle notifications -----------------------------------------------------
+[idle]
+# Seconds after a long wait before the waiting push.
+# push_seconds = 60
+# Minutes before cache expiry to warn.
+# warn_minutes = 10
+# Start every primary whose harness can keep the cache warm. Off by default; works on Claude and agy.
+# keepwarm = false
+# Keep-warm prompts per stretch; 0 or less turns keepwarm off.
+# keepwarm_pings = 3
+# At the cache warning, ask a primary with a work item to record its state there. Works on Claude and agy.
+# state_reminder = true
+# Minimum context size that makes the reminder offer compaction (Claude and agy).
+# compact_min_tokens = 100000
+# Per-harness overrides live under [harness.<harness>.idle].
+
+# -- State retention --------------------------------------------------------
+[state]
+# Days to retain spawn artifacts and session data (-1 = keep forever).
+# retention_days = 30
+
+# -- Hook examples -----------------------------------------------------------
+# Hooks are dynamic arrays of tables. Keep examples commented until needed.
+
+# [[hooks]]
+# name = "notify-on-failure"
+# event = "spawn.started"
+# command = "echo spawn-hook"
+# timeout_secs = 30
+
+# -- Work behavior -----------------------------------------------------------
+# [work]
+# default_worktree = false
+# worktree_base = "../my-worktrees"
+
+# [work.artifacts]
+# sync = "project"
+
+[context.work]
+source = "git"
+remote = "git@github.com:haowjy/docs.git"
+path = "openui/work"
+archive = "openui/archive/work"
+
+[context.kb]
+source = "git"
+remote = "git@github.com:haowjy/docs.git"
+path = "openui/kb"
+
+# -- Workspace root examples -------------------------------------------------
+# Named workspace entries live in ~/.meridian/config.toml,
+# meridian.toml, or meridian.local.toml.
+
+# [workspace.docs]
+# path = "./docs"
+
+# -- Environment variables passed to spawned harnesses -----------------------
+# Flat key-value string map. Applied to every spawn from this project.
+# Keys from meridian.local.toml override meridian.toml; project overrides user.
+
+# [env]
+# OPENCODE_ENABLE_EXA = "1"
+
+# managed by meridian — do not edit
+[project]
+id = "mild-strand-plain"

@@ -1,0 +1,10 @@
+[dependencies]
+
+[dependencies.meridian-dev-workflow]
+url = "https://github.com/haowjy/meridian-dev-workflow"
+
+[settings]
+targets = [".claude", ".pi", ".opencode", ".codex", ".agy"]
+
+[settings.meridian.agent_copy]
+harnesses = ["claude"]
