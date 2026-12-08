@@ -5,13 +5,12 @@
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, Hsla, IntoElement as _, ObjectFit, ParentElement as _, Styled as _, StyledImage as _, Task, div, img,
-    prelude::FluentBuilder as _, px,
+    AnyElement, Hsla, IntoElement as _, ParentElement as _, Styled as _, Task, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
     ActiveTheme as _, StyledExt as _,
     alert::{Alert, AlertVariant},
-    h_flex, v_flex,
+    v_flex,
 };
 use openui_lang::{Element, Value};
 
@@ -194,26 +193,22 @@ fn inline_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn image(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let alt = props.text("alt").unwrap_or_default();
-    let theme = rcx.cx.theme();
-    let frame = |content: AnyElement| {
-        div().w_full().rounded(theme.radius_lg).overflow_hidden().bg(theme.muted).child(content).into_any_element()
-    };
-    let muted = theme.muted_foreground;
-    let caption = move || {
-        h_flex().h(px(160.)).w_full().justify_center().text_sm().text_color(muted).child(alt.clone()).into_any_element()
-    };
+    let alt = props.text("alt");
     // A URL still streaming in would fetch every prefix of itself: wait for the whole of it.
-    match props.str("src").filter(|s| !s.is_empty() && !(el.partial && rcx.streaming())) {
-        Some(src) => frame(
-            img(src.to_string())
-                .w_full()
-                .max_h(px(360.))
-                .object_fit(ObjectFit::Cover)
-                .with_loading(|| placeholder().h(px(160.)).into_any_element())
-                .with_fallback(caption)
-                .into_any_element(),
-        ),
-        None => frame(caption()),
-    }
+    let ready = !(el.partial && rcx.streaming());
+    let theme = rcx.cx.theme();
+    // React frames an Image at 3:2 and fills the frame (`aspectRatio = "3:2"`, `scale = "fill"`).
+    let frame = match props.str("src").filter(|s| !s.is_empty()) {
+        Some(src) => crate::components::data::media::picture(src, ready, alt, rcx),
+        // No URL: the alt text stands in, as when a picture fails to load.
+        None => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme.muted)
+            .text_sm()
+            .text_color(theme.muted_foreground)
+            .child(alt.unwrap_or_default()),
+    };
+    frame.w_full().aspect_ratio(3. / 2.).rounded(rcx.cx.theme().radius_lg).into_any_element()
 }
