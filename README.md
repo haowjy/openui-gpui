@@ -1,17 +1,32 @@
 # openui-gpui
 
 Render [OpenUI Lang](https://github.com/thesysdev/openui) natively in
-[GPUI](https://www.gpui.rs), live, as the model writes it. A model prompted with OpenUI's
-standard component library replies in OpenUI Lang; `OpenUiView` re-parses the reply after
+[GPUI](https://www.gpui.rs), live, as the model writes it. No webview, no JavaScript.
+
+OpenUI Lang is the compact language a model writes to describe a user interface instead of
+answering in prose: one statement per line, components called by name, references that can
+arrive before or after what they point to.
+
+```text
+root = Stack([title, stats, ask])
+title = CardHeader("Orders", "Today so far")
+stats = Card([TextContent("Open orders", "small"), TextContent("" + orders.open, "large-heavy")])
+ask = Button("Explain the trend", Action([@ToAssistant("Explain today's orders")]))
+orders = Query("count_orders", {}, {open: 0})
+```
+
+The model learns the components from a system prompt. `OpenUiView` re-parses the reply after
 every chunk and draws the page so far with [gpui-component](https://crates.io/crates/gpui-component)
-widgets. No webview, no JavaScript.
+widgets.
 
 ![An agent-control dashboard streaming in: placeholders at 15%, cards and tabs at 50%, the finished page](docs/streaming.png)
 
-- **All 82 components** of OpenUI's standard library (`openuiLibrary` from
-  `@openuidev/react-ui` 0.20.3) render, matched against the React renderer's props and
-  variants: layout, content, tables, 13 chart types, forms with validation, card blocks,
-  modal. [Table below](#spec-coverage).
+- **All 82 components** of OpenUI's standard library render. That library is the one OpenUI
+  ships with its React renderer (`openuiLibrary` in `@openuidev/react-ui` 0.20.3); this crate
+  bundles its spec and system prompt in `assets/`, and each component is drawn to match the
+  React version's props, variants and behaviour: layout, content, tables, nine chart kinds
+  (bar, line, area, radar, horizontal bar, pie/donut, radial, stacked bar, scatter), forms
+  with validation, card blocks, modal. [Table below](#spec-coverage).
 - **Streaming**: half-written strings show as they grow, prose fades in word by word,
   statements that haven't arrived hold a placeholder of the right size, and widgets keep
   their state, focus and typed values across every re-parse. A test streams every fixture
@@ -29,7 +44,7 @@ You need a recent stable Rust (tested with 1.100). On Linux, GPUI links against 
 sudo apt install libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libwayland-dev
 ```
 
-macOS needs nothing extra.
+macOS needs nothing extra. Windows is untested.
 
 ```sh
 git clone https://github.com/haowjy/openui-gpui && cd openui-gpui
@@ -48,7 +63,7 @@ that talk to the assistant send the next turn, with the form's values.
 ```sh
 THESYS_API_KEY=sk-th-… cargo run --example chat            # OpenUI Gateway (free google/gemini-3.6-flash-free)
 OPENAI_API_KEY=sk-… cargo run --example chat               # OpenAI (gpt-5-mini)
-OPENAI_BASE_URL=http://localhost:11434/v1 OPENUI_MODEL=qwen3 cargo run --example chat
+OPENAI_BASE_URL=http://localhost:11434/v1 OPENUI_MODEL=qwen3 cargo run --example chat   # local, no key
 ```
 
 `OPENUI_MODEL` picks the model. The Gateway gets `openui_gpui::GATEWAY_SYSTEM_PROMPT`: it
@@ -71,45 +86,62 @@ cargo run --example coverage                # prints the coverage table below
 [dependencies]
 openui-gpui = { git = "https://github.com/haowjy/openui-gpui" }
 gpui = { package = "gpui-pre", version = "=0.3.16" }   # the GPUI gpui-component 0.13 builds on
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-component = "0.13"
 ```
 
-```rust
-use openui_gpui::{ActionEvent, OpenUiView, SYSTEM_PROMPT};
+[`examples/minimal.rs`](examples/minimal.rs) is a whole app in 60 lines
+(`cargo run --example minimal`). The parts that matter:
 
-// Prompt the model with SYSTEM_PROMPT (or GATEWAY_SYSTEM_PROMPT for OpenUI Gateway).
-let view = cx.new(|cx| OpenUiView::new(cx).with_tools(my_tools));
-cx.subscribe(&view, |_, _, event: &ActionEvent, _| {
-    // event.kind: "continue_conversation", "open_url", or a library action's name
+```rust
+// Startup: gpui-component's theme, and the icon set.
+gpui_platform::application().with_assets(openui_gpui::Assets).run(|cx: &mut App| {
+    gpui_component::init(cx);
+    // ... open a window whose root is gpui_component::Root wrapping your view
+});
+
+// Prompt the model with openui_gpui::SYSTEM_PROMPT. Then:
+let view = cx.new(|cx| OpenUiView::new(cx).with_tools(MyTools));
+cx.subscribe(&view, |_, event: &ActionEvent, _| {
+    // event.kind: "continue_conversation", "open_url", or a library action's name;
+    // event.message, event.params, event.form_state carry the rest.
 })
 .detach();
-
-// As the reply streams:
-view.update(cx, |view, cx| view.push_chunk(chunk, cx));
-// When it ends (queries run now):
-view.update(cx, |view, cx| view.finish(cx));
+view.update(cx, |view, cx| view.push_chunk(chunk, cx)); // as each chunk arrives
+view.update(cx, |view, cx| view.finish(cx));            // when the reply ends; queries run now
 ```
 
-Call `gpui_component::init(cx)` at startup and wrap your window in `gpui_component::Root`.
-Register `openui_gpui::Assets` with your application for icons. If pages load remote images,
-install an HTTP client with `cx.set_http_client`: GPUI's default refuses every request.
-
-`Query` and `Mutation` statements reach your data through the `Tools` trait:
+A `Query("count_orders", {}, …)` statement calls your `Tools` with the tool name and its
+arguments:
 
 ```rust
-impl openui_gpui::Tools for MyTools {
-    fn call(&self, tool: &str, args: &Value, cx: &mut App) -> Task<Result<Value, ToolError>> {
-        // fetch, then resolve with the JSON-shaped result
+use gpui::{App, Task};
+use openui_gpui::{ToolError, Tools, Value};
+
+struct MyTools;
+
+impl Tools for MyTools {
+    fn call(&self, tool: &str, _args: &Value, _cx: &mut App) -> Task<Result<Value, ToolError>> {
+        Task::ready(match tool {
+            "count_orders" => Ok(Value::from_json(&serde_json::json!({ "open": 42 }))),
+            _ => Err(ToolError::NotFound { tools: vec!["count_orders".into()] }),
+        })
     }
 }
 ```
 
+Return a spawned task instead of `Task::ready` for real I/O. If pages load remote images,
+install an HTTP client with `cx.set_http_client`: GPUI's default refuses every request.
+
 ### Your own components
 
-A library of your own is a LibrarySpec JSON (the file OpenUI's JavaScript tooling writes).
-Load it with `Library::from_text`, then register a render function for each component:
+A library of your own is a LibrarySpec JSON. OpenUI's JavaScript tooling writes it from a
+component library (`npx @openuidev/cli generate lib.tsx --spec`); `scripts/library-spec/`
+shows how this crate generates the standard one. Load it, then register a render function
+for each component:
 
 ```rust
+let my_library = Arc::new(openui_gpui::Library::from_text(include_str!("my-library.json"))?);
 let mut registry = openui_gpui::Registry::standard(); // or Registry::empty()
 registry.register("Weather", |el, rcx| {
     let props = openui_gpui::Props::of(el);
@@ -125,7 +157,8 @@ renders children, keeps widget state and runs actions.
 ## Spec coverage
 
 Every component in OpenUI's standard library (`assets/openui-library.json`), and whether
-`Registry::standard()` renders it.
+`Registry::standard()` renders it. "Renders" means drawn natively with the component's
+props, variants and interactions as in OpenUI's React renderer, not a placeholder.
 
 <!-- coverage: generated by `cargo run --example coverage -- --write` -->
 82 of 82 components render.
