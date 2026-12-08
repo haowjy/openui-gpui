@@ -387,10 +387,11 @@ fn option_cards(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         .enumerate()
         .filter_map(|(i, item)| Some((i, item, Props::of(item).text("value").filter(|v| !v.is_empty())?)))
         .collect();
+    let count = items.len();
     let mut cards = items.into_iter().map(|(i, item, value)| {
         rcx.enter(item, &format!("items.{i}"), |rcx| option_card(item, value, &selection, rcx))
     });
-    let rows: Vec<AnyElement> = rows_of(Props::of(el).elements("items").count())
+    let rows: Vec<AnyElement> = rows_of(count)
         .into_iter()
         .map(|n| h_flex().w_full().items_stretch().gap_3().children(cards.by_ref().take(n)).into_any_element())
         .collect();

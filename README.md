@@ -44,7 +44,9 @@ view.update(cx, |view, cx| view.push_chunk(chunk, cx));
 view.update(cx, |view, cx| view.finish(cx));
 ```
 
-Register `openui_gpui::Assets` with your application for icons.
+Call `gpui_component::init(cx)` at startup and wrap your window in `gpui_component::Root`.
+Register `openui_gpui::Assets` with your application for icons, and install an HTTP client
+(`cx.set_http_client`) if pages load remote images — GPUI's default refuses every request.
 
 ## Licence
 

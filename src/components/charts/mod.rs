@@ -28,7 +28,7 @@ pub(crate) fn register(registry: &mut Registry) {
     scatter::register(registry);
     // Data carriers: their chart reads them. Standing alone they draw nothing, as in OpenUI.
     for name in ["Series", "Slice", "ScatterSeries", "Point"] {
-        registry.register(name, |_, _| div().into_any_element());
+        registry.register(name, |_, _| gpui::Empty.into_any_element());
     }
 }
 

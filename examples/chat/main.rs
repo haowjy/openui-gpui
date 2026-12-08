@@ -149,7 +149,8 @@ impl Chat {
                     return;
                 }
             }
-            // The worker ended without a last word: it only does that when it stopped listening.
+            // The worker exited without sending Done or Failed (e.g. panicked): clear Streaming.
+            this.update(cx, |chat, cx| chat.receive(Delta::Failed("The reply ended unexpectedly.".into()), cx)).ok();
         }));
         cx.notify();
     }
@@ -199,7 +200,12 @@ impl Chat {
                 self.send(asked, action_message(event), cx);
             }
             "open_url" => {
-                if let Some(url) = event.params.get("url").and_then(|u| u.as_str()) {
+                if let Some(url) = event
+                    .params
+                    .get("url")
+                    .and_then(|u| u.as_str())
+                    .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+                {
                     cx.open_url(url);
                 }
             }
@@ -249,10 +255,11 @@ impl Turn {
                 _ => Shape::Page,
             };
         }
+        let complete_edit = matches!(self.state, TurnState::Done { cut_off: false });
         let source = match &self.shape {
             // An unfinished line could be an open string that swallows the statements after it
-            // in the merged page; merge only whole lines until the reply ends.
-            Shape::Edit { base } if streaming => merge(base, &content[..content.rfind('\n').unwrap_or(0)]),
+            // in the merged page; merge only whole lines until the reply finishes cleanly.
+            Shape::Edit { base } if !complete_edit => merge(base, &content[..content.rfind('\n').unwrap_or(0)]),
             Shape::Edit { base } => merge(base, &content),
             _ => content,
         };
@@ -261,7 +268,7 @@ impl Turn {
 
     /// The reply ended without a single statement: the model wrote prose.
     fn is_prose(&self, cx: &App) -> bool {
-        !matches!(self.state, TurnState::Streaming)
+        matches!(self.state, TurnState::Done { .. })
             && !self.reply.trim().is_empty()
             && self.view.read(cx).runtime().parsed().statements.is_empty()
     }
@@ -395,7 +402,6 @@ impl Chat {
 
 impl Turn {
     fn render(&self, ix: usize, cx: &mut Context<Chat>) -> gpui::AnyElement {
-        let problems = self.view.read(cx).problems();
         let status = match &self.state {
             TurnState::Streaming => h_flex().gap_2().child(Spinner::new().small()).child("Writing…").into_any_element(),
             TurnState::Failed(message) => h_flex()
@@ -418,23 +424,27 @@ impl Turn {
                 cx,
             )
             .into_any_element(),
-            TurnState::Done { cut_off: false } if !problems.is_empty() => {
-                // Problems are for whoever tunes the prompt, not for the reader of the page:
-                // a count and the first few, small and muted under it.
-                let mono = cx.theme().mono_font_family.clone();
-                let s = if problems.len() == 1 { "" } else { "s" };
-                v_flex()
-                    .gap_0p5()
-                    .child(format!("{} problem{s} in the reply", problems.len()))
-                    .children(
-                        problems
-                            .iter()
-                            .take(3)
-                            .map(|p| div().font_family(mono.clone()).child(format!("{}: {}", p.code, p.message))),
-                    )
-                    .into_any_element()
+            TurnState::Done { cut_off: false } => {
+                let problems = self.view.read(cx).problems();
+                if problems.is_empty() {
+                    div().into_any_element()
+                } else {
+                    // Problems are for whoever tunes the prompt, not for the reader of the page:
+                    // a count and the first few, small and muted under it.
+                    let mono = cx.theme().mono_font_family.clone();
+                    let s = if problems.len() == 1 { "" } else { "s" };
+                    v_flex()
+                        .gap_0p5()
+                        .child(format!("{} problem{s} in the reply", problems.len()))
+                        .children(
+                            problems
+                                .iter()
+                                .take(3)
+                                .map(|p| div().font_family(mono.clone()).child(format!("{}: {}", p.code, p.message))),
+                        )
+                        .into_any_element()
+                }
             }
-            TurnState::Done { .. } => div().into_any_element(),
         };
         let theme = cx.theme();
         let page = if self.is_prose(cx) {
