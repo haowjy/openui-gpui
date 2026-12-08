@@ -161,6 +161,7 @@ fn main() {
     let start = std::env::args().nth(1);
     gpui_platform::application().with_assets(openui_gpui::Assets).run(move |cx: &mut App| {
         gpui_component::init(cx);
+        cx.set_http_client(std::sync::Arc::new(common::UreqClient));
         let bounds = gpui::Bounds::centered(None, size(px(1200.), px(900.)), cx);
         cx.open_window(
             WindowOptions {

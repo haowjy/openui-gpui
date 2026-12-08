@@ -91,6 +91,7 @@ fn main() -> Result<()> {
         gpui_platform::current_headless_renderer()
     });
     cx.update(gpui_component::init);
+    cx.update(|cx| cx.set_http_client(Arc::new(common::UreqClient)));
     if let Some(font) = &o.font {
         cx.update(|cx| gpui_component::Theme::global_mut(cx).font_family = font.clone().into());
     }

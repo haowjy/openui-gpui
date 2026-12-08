@@ -22,6 +22,11 @@ gpui-kit-assets = "0.13.0"
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 serde_json = "1"
+# examples/common: a small HTTP client so remote images load in the demo and snapshots.
+http_client = { package = "gpui-pre-http-client", version = "=0.3.16" }
+ureq = "3"
+futures = "0.3"
+anyhow = "1"
 
 [workspace]
 members = ["snapshot"]

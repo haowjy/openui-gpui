@@ -11,3 +11,6 @@ The Chat Renderer track: judged on spec coverage, streaming, code quality).
   `tests/stream_prefixes.rs`, listed in the demo, and rendered by `cargo run -p snapshot`.
 - Look at the snapshot PNGs after changing a renderer. Pass `--font "Fira Sans"` where the
   system UI font is variable: the headless text system can't pick bold from a variable font.
+- Remote images (`Image`, `ImageBlock`, `ImageGallery`, `ListItem` URLs) load only when the host
+  installs an HTTP client (`cx.set_http_client`): GPUI's default refuses every request. The demo
+  and snapshot harness use `examples/common::UreqClient`.
