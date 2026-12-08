@@ -7,8 +7,11 @@ The Chat Renderer track: judged on spec coverage, streaming, code quality).
 - GPUI is `gpui-pre` =0.3.16 (renamed `gpui`), the version gpui-component 0.13 builds on.
 - How rendering works, element keys and widget state, and how to add a component group:
   `src/.context/rendering.md`.
-- `fixtures/*.oui` are recorded replies; every one is streamed character by character by
-  `tests/stream_prefixes.rs`, listed in the demo, and rendered by `cargo run -p snapshot`.
+- `fixtures/*.oui` are recorded replies; every one is streamed by `tests/stream_prefixes.rs`,
+  listed in the demo, and rendered by `cargo run -p snapshot`. `cargo test` draws every 16th
+  prefix plus both sides of each line break (~20 s in debug); the one-character sweep is
+  ignored by default (~4 min in debug): run `cargo test --release -- --ignored` after changing
+  how partial input is parsed or drawn.
 - `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
   Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
   server; never print or log the key.

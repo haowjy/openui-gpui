@@ -16,7 +16,8 @@ sudo apt install libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig
 ```sh
 cargo run --example demo                  # replays recorded replies, no API key
 cargo run -p snapshot                     # renders fixtures mid-stream to snapshots/out/*.png
-cargo test                                # streams every fixture one character at a time
+cargo test                                # streams every fixture, drawing every 16th prefix and each line break
+cargo test --release -- --ignored         # every prefix, one character at a time (~30 s)
 ```
 
 ## Chat with a model
