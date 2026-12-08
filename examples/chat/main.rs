@@ -12,6 +12,8 @@
 //! `OPENUI_MODEL` picks the model. With no key the window explains the setup; the offline demo
 //! (`cargo run --example demo`) needs none.
 
+#[path = "../common/mod.rs"]
+mod common;
 mod llm;
 
 use futures::StreamExt as _;
@@ -515,6 +517,8 @@ fn setup(cx: &App) -> impl IntoElement {
 fn main() {
     gpui_platform::application().with_assets(openui_gpui::Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
+        // Models write `Image`/`ImageBlock` URLs; GPUI's default HTTP client refuses them all.
+        cx.set_http_client(std::sync::Arc::new(common::UreqClient));
         let bounds = gpui::Bounds::centered(None, size(px(1100.), px(900.)), cx);
         cx.open_window(
             WindowOptions {
