@@ -1,7 +1,6 @@
 # openui-gpui
 
-A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component (entry in the Burn
-The Chat Renderer track: judged on spec coverage, streaming, code quality).
+A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
 
 - Parsing and the runtime come from the `openui-lang` crate; don't fork it.
 - GPUI is `gpui-pre` =0.3.16 (renamed `gpui`), the version gpui-component 0.13 builds on.
