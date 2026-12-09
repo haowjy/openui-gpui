@@ -116,36 +116,35 @@ pub fn strip_fences(input: &str) -> String {
 
 /// `//` and `#` comments stripped, outside strings (which may span lines).
 pub fn strip_comments(input: &str) -> String {
-    let mut in_str: Option<u8> = None;
-    let lines: Vec<String> = input
-        .split('\n')
-        .map(|line| {
-            let b = line.as_bytes();
-            let mut i = 0;
-            while i < b.len() {
-                let c = b[i];
-                if let Some(q) = in_str {
-                    if c == b'\\' && i + 1 < b.len() {
-                        i += 2;
-                        continue;
-                    }
-                    if c == q {
-                        in_str = None;
-                    }
-                    i += 1;
-                    continue;
-                }
-                if c == b'"' || c == b'\'' {
-                    in_str = Some(c);
-                } else if (c == b'/' && b.get(i + 1) == Some(&b'/')) || c == b'#' {
-                    return js::trim_end(&line[..i]).to_string();
-                }
-                i += 1;
+    let mut in_str = None;
+    input.split('\n').map(|line| strip_line(line, &mut in_str)).collect::<Vec<_>>().join("\n")
+}
+
+/// One line of [`strip_comments`]: `in_str` is the string open at its start, and at its end after.
+pub fn strip_line<'a>(line: &'a str, in_str: &mut Option<u8>) -> &'a str {
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if let Some(q) = *in_str {
+            if c == b'\\' && i + 1 < b.len() {
+                i += 2;
+                continue;
             }
-            line.to_string()
-        })
-        .collect();
-    lines.join("\n")
+            if c == q {
+                *in_str = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'"' || c == b'\'' {
+            *in_str = Some(c);
+        } else if (c == b'/' && b.get(i + 1) == Some(&b'/')) || c == b'#' {
+            return js::trim_end(&line[..i]);
+        }
+        i += 1;
+    }
+    line
 }
 
 /// Fences, comments and surrounding whitespace removed.

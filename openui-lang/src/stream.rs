@@ -8,18 +8,24 @@ use indexmap::IndexMap;
 use crate::js;
 use crate::library::Library;
 use crate::parse::{Parsed, PartialRef, Statement, build, insert, statements};
-use crate::source::{auto_close, prepare};
+use crate::source::{auto_close, prepare, strip_line};
 
 /// A text arriving a chunk at a time.
 #[derive(Default)]
 pub struct Stream {
     buf: String,
-    /// `buf` prepared (fences and comments out): completion is found in this.
+    /// `buf` prepared (fences and comments out): completion is found in this. Unfenced, the
+    /// whitespace around it is left in (see [`Stream::refresh`]).
     cleaned: String,
     /// How far into `cleaned` is completed.
     done_to: usize,
     done: IndexMap<String, Statement>,
     done_count: usize,
+    /// Unfenced: how much of `cleaned` is `buf`'s complete lines, how far into `buf` they reach,
+    /// and the string open there.
+    lines_len: usize,
+    lines_end: usize,
+    lines_str: Option<u8>,
 }
 
 impl Stream {
@@ -58,21 +64,44 @@ impl Stream {
         }
     }
 
-    fn refresh(&mut self) {
-        let next = prepare(&self.buf);
-        let prefix = &self.cleaned[..self.done_to.min(self.cleaned.len())];
-        if !next.starts_with(prefix) {
-            self.done_to = 0;
-            self.done.clear();
-            self.done_count = 0;
+    /// Brings `cleaned` up to date with `buf`; where it ends, trailing whitespace left out.
+    ///
+    /// Unfenced, `prepare` is `trim(strip_comments(buf))`, and comments are stripped line by line
+    /// with only the open string carried over: a line's output never changes once the next one
+    /// starts. So `cleaned` keeps the stripped complete lines and redoes only the last one, and the
+    /// text is not copied or compared again on every chunk. The leading whitespace it keeps only
+    /// completes empty statements, which `add` skips.
+    fn refresh(&mut self) -> usize {
+        if self.buf.contains("```") {
+            // Fences decide over the whole text.
+            let next = prepare(&self.buf);
+            let prefix = &self.cleaned[..self.done_to.min(self.cleaned.len())];
+            if !next.starts_with(prefix) {
+                self.done_to = 0;
+                self.done.clear();
+                self.done_count = 0;
+            }
+            self.cleaned = next;
+            return self.cleaned.len();
         }
-        self.cleaned = next;
+        self.cleaned.truncate(self.lines_len);
+        let new = &self.buf[self.lines_end..];
+        if let Some(end) = new.rfind('\n') {
+            for line in new[..end].split('\n') {
+                self.cleaned.push_str(strip_line(line, &mut self.lines_str));
+                self.cleaned.push('\n');
+            }
+            self.lines_end += end + 1;
+            self.lines_len = self.cleaned.len();
+        }
+        self.cleaned.push_str(strip_line(&self.buf[self.lines_end..], &mut self.lines_str.clone()));
+        js::trim_end(&self.cleaned).len()
     }
 
     /// Moves newly completed statements into `done`; where the pending one starts.
-    fn scan(&mut self) -> usize {
+    fn scan(&mut self, end: usize) -> usize {
         let cleaned = std::mem::take(&mut self.cleaned);
-        let b = cleaned.as_bytes();
+        let b = &cleaned.as_bytes()[..end];
         let (mut depth, mut ternary) = (0i32, 0i32);
         let mut in_str: Option<u8> = None;
         let mut esc = false;
@@ -119,9 +148,9 @@ impl Stream {
 
     /// The program so far.
     pub fn result(&mut self, complete: bool, lib: &Library) -> Parsed {
-        self.refresh();
-        let pending_start = self.scan();
-        let pending = js::trim(&self.cleaned[pending_start.min(self.cleaned.len())..]).to_string();
+        let end = self.refresh();
+        let pending_start = self.scan(end);
+        let pending = js::trim(&self.cleaned[pending_start.min(end)..end]).to_string();
         if pending.is_empty() {
             if self.done_count == 0 {
                 return Parsed { incomplete: true, ..Parsed::default() };
