@@ -564,7 +564,7 @@ impl Runtime {
     }
 
     /// The tree to draw, worked out with the current state and results.
-    pub fn tree(&self) -> (Option<Element>, Vec<Problem>) {
+    pub fn tree(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
         let host = Page(self);
         let ev = Eval::new(&self.lib, &host);
         let tree = ev.root(&self.parsed);
@@ -578,7 +578,7 @@ impl Runtime {
     }
 
     /// The tree to draw and every problem, from one evaluation.
-    pub fn tree_and_problems(&self) -> (Option<Element>, Vec<Problem>) {
+    pub fn tree_and_problems(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
         let (tree, runtime) = self.tree();
         let mut out = self.parsed.errors.clone();
         out.extend(runtime);

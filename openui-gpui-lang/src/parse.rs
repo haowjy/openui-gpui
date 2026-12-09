@@ -83,7 +83,7 @@ pub struct MutationInfo {
 /// A parsed program.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
-    pub root: Option<Element>,
+    pub root: Option<Arc<Element>>,
     /// An entry only the runtime can pick (`root = $t ? A : B`).
     pub root_expr: Option<Node>,
     /// The text ended inside a string or a bracket.
@@ -294,8 +294,8 @@ pub fn build(
     if let Some((id, _)) = &entry {
         match ctx.within(id, |ctx| ctx.value(syms[id.as_str()], streaming)) {
             Value::Element(mut el) => {
-                el.statement = Some(id.clone());
-                root = Some(*el);
+                Arc::make_mut(&mut el).statement = Some(id.clone());
+                root = Some(el);
             }
             Value::Expr(node) => {
                 let mut has_component = false;

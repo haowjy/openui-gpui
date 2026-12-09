@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
-use openui_gpui_lang::value::{Element, Map, Value};
+use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
 use serde_json::json;
 
@@ -20,7 +20,7 @@ fn library() -> Library {
 fn stat(rt: &Runtime) -> Value {
     let (tree, problems) = rt.tree();
     assert!(problems.is_empty(), "{problems:?}");
-    let tree: Element = tree.unwrap();
+    let tree = tree.unwrap();
     let Value::List(children) = &tree.props["children"] else { panic!() };
     let Value::Element(stat) = &children[0] else { panic!() };
     stat.props["value"].clone()

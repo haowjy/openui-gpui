@@ -51,10 +51,10 @@ impl EventEmitter<Event> for OpenUiView {}
 
 /// Everything a frame of the page is drawn from. A new chunk that leaves all of it as it was
 /// (whitespace, a comment, a statement nothing refers to yet) needs no new frame.
-#[derive(Default, PartialEq)]
+#[derive(Default)]
 struct Drawn {
     /// The evaluated tree; while streaming, the last one there was.
-    tree: Option<Element>,
+    tree: Option<Arc<Element>>,
     streaming: bool,
     /// Some query is fetching (`RenderCx::loading`).
     fetching: bool,
@@ -64,6 +64,46 @@ struct Drawn {
     /// The statement being written: its section's header shows a pulsing dot
     /// (`layout::streaming_section`).
     newest: Option<String>,
+}
+
+impl PartialEq for Drawn {
+    fn eq(&self, other: &Self) -> bool {
+        self.streaming == other.streaming
+            && self.fetching == other.fetching
+            && self.newest == other.newest
+            && self.problems == other.problems
+            && self.state == other.state
+            && match (&self.tree, &other.tree) {
+                (Some(a), Some(b)) => same_element(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+    }
+}
+
+/// Structural equality that short-circuits on pointer-equal shared subtrees: `Arc<Element>::eq`
+/// cannot do this in std because `Value::Num(f64)` is `PartialEq` rather than `Eq`, but two
+/// frames pointing at the same `Element` always draw identically.
+fn same_element(a: &Arc<Element>, b: &Arc<Element>) -> bool {
+    Arc::ptr_eq(a, b)
+        || (a.name == b.name
+            && a.statement == b.statement
+            && a.partial == b.partial
+            && a.dynamic == b.dynamic
+            && same_map(&a.props, &b.props))
+}
+
+fn same_map(a: &Map, b: &Map) -> bool {
+    a.len() == b.len() && a.iter().all(|(k, va)| b.get(k).is_some_and(|vb| same_value(va, vb)))
+}
+
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Element(a), Value::Element(b)) => same_element(a, b),
+        (Value::List(a), Value::List(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same_value(x, y)),
+        (Value::Map(a), Value::Map(b)) => same_map(a, b),
+        _ => a == b,
+    }
 }
 
 impl Drawn {

@@ -3,12 +3,14 @@
 //! the runtime can work out kept as expressions.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use indexmap::{IndexMap, IndexSet};
 
+use crate::js;
 use crate::library::{Kind, Library, is_reserved};
 use crate::schema::{Checked, Issue, Report, Resolved, check, resolve_invalid, signature};
-use crate::value::{Call, Element, Map, Node, Value};
+use crate::value::{Call, Element, Map, Node, Plan, Step, Value};
 
 /// How deep a lowered value may nest, references followed.
 pub const MAX_DEPTH: usize = 200;
@@ -193,7 +195,7 @@ impl<'a> Ctx<'a> {
             } else {
                 let mut v = ctx.value(target, mode == Mode::Render);
                 if let Value::Element(el) = &mut v {
-                    el.statement = Some(name.to_string());
+                    Arc::make_mut(el).statement = Some(name.to_string());
                 }
                 Lowered::Value(v)
             };
@@ -477,6 +479,9 @@ impl<'a> Ctx<'a> {
                 Some(each) => each,
                 None => self.lower_call(call, &empty),
             };
+            if let Some(plan) = static_action(&node, self.lib) {
+                return Value::Plan(plan);
+            }
             return Value::Expr(Box::new(node));
         }
         let lib = self.lib;
@@ -549,7 +554,7 @@ impl<'a> Ctx<'a> {
             return Value::Null;
         }
         let dynamic = props.values().any(dynamic);
-        Value::Element(Box::new(Element {
+        Value::Element(Arc::new(Element {
             name: name.to_string(),
             props,
             statement: None,
@@ -593,6 +598,70 @@ fn reused<'a, 'r>(syms: &IndexMap<&'a str, &'a Node>, roots: impl IntoIterator<I
         }
     }
     syms.keys().zip(resolved).filter(|(_, r)| *r > 1).map(|(id, _)| *id).collect()
+}
+
+/// A built-in action whose plan is already fixed at parse time (literal args, or lazy `@Run`/
+/// `@Set`/`@Reset`): lowering it to [`Value::Plan`] lets its enclosing component stay static so
+/// `Eval::element` can share it via `Arc` without rebuilding on every chunk.
+fn static_action(node: &Node, lib: &Library) -> Option<Plan> {
+    let Node::Call(call) = node else { return None };
+    let def = lib.call(&call.name)?;
+    if !def.builtin || def.kind != Kind::Action {
+        return None;
+    }
+    let step = match call.name.as_str() {
+        "Action" => {
+            let Some(first) = call.args.first() else { return Some(Plan::default()) };
+            let Node::List(items) = first else { return None };
+            let mut steps = Vec::new();
+            for item in items {
+                steps.extend(static_action(item, lib)?.steps);
+            }
+            return Some(Plan { steps });
+        }
+        "ToAssistant" => {
+            let msg = match call.args.first() {
+                None => Value::Null,
+                Some(a) => a.literal()?,
+            };
+            let ctx = match call.args.get(1) {
+                None => None,
+                Some(a) => Some(a.literal()?),
+            };
+            let message = if msg.is_null() { String::new() } else { js::to_string(&msg) };
+            let context = ctx.filter(|v| !v.is_null());
+            Some(Step::ToAssistant { message, context })
+        }
+        "OpenUrl" => {
+            let url = match call.args.first() {
+                None => Value::Null,
+                Some(a) => a.literal()?,
+            };
+            let url = if url.is_null() { String::new() } else { js::to_string(&url) };
+            Some(Step::OpenUrl { url })
+        }
+        "Run" => match call.args.first() {
+            Some(Node::Result { name, mutation }) => Some(Step::Run { statement: name.clone(), mutation: *mutation }),
+            _ => None,
+        },
+        "Set" => match call.args.as_slice() {
+            [Node::State(target), value, ..] => Some(Step::Set { target: target.clone(), value: value.clone() }),
+            _ => None,
+        },
+        "Reset" => {
+            let targets: Vec<String> = call
+                .args
+                .iter()
+                .filter_map(|a| match a {
+                    Node::State(n) => Some(n.clone()),
+                    _ => None,
+                })
+                .collect();
+            (!targets.is_empty()).then_some(Step::Reset { targets })
+        }
+        _ => return None,
+    };
+    Some(Plan { steps: step.into_iter().collect() })
 }
 
 /// Whether a value still needs evaluating.

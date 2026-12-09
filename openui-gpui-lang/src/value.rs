@@ -1,5 +1,7 @@
 //! Values (spec §3.1) and the syntax tree they come from.
 
+use std::sync::Arc;
+
 use indexmap::IndexMap;
 
 /// An object's fields, in the order written.
@@ -14,8 +16,8 @@ pub enum Value {
     Str(String),
     List(Vec<Value>),
     Map(Map),
-    /// A component instance.
-    Element(Box<Element>),
+    /// A component instance. Shared so static subtrees are reused across evaluations without cloning.
+    Element(Arc<Element>),
     /// What the runtime still has to work out: a `$name`, a query's result, a built-in call. Only
     /// in a parsed tree, before evaluation.
     Expr(Box<Node>),

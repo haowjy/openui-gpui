@@ -107,7 +107,7 @@ fn result(parsed: &Parsed, lib: &Library) -> serde_json::Map<String, J> {
     let host = End { parsed, lib };
     let ev = Eval::new(lib, &host);
     let tree = ev.root(parsed);
-    let root = tree.map_or(J::Null, |t| summarize(&Value::Element(Box::new(t)), &ev, lib));
+    let root = tree.map_or(J::Null, |t| summarize(&Value::Element(t), &ev, lib));
     let errors: Vec<J> = parsed
         .errors
         .iter()

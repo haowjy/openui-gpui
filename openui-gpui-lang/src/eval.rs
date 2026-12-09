@@ -2,6 +2,7 @@
 //! tree of plain props ready to draw.
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use crate::builtins;
 use crate::js::{self, loose_eq, to_number, truthy};
@@ -209,11 +210,11 @@ impl<'a> Eval<'a> {
             if schema {
                 for v in el.props.values_mut() {
                     match v {
-                        Value::Element(inner) => **inner = self.element(inner),
+                        Value::Element(inner) => *inner = self.element(inner),
                         Value::List(items) => {
                             for item in items {
                                 if let Value::Element(inner) = item {
-                                    **inner = self.element(inner);
+                                    *inner = self.element(inner);
                                 }
                             }
                         }
@@ -221,7 +222,7 @@ impl<'a> Eval<'a> {
                     }
                 }
             }
-            return Value::Element(Box::new(el));
+            return Value::Element(Arc::new(el));
         }
         Value::Null
     }
@@ -341,7 +342,7 @@ impl<'a> Eval<'a> {
                 let r = self.eval(&template, schema);
                 self.locals.borrow_mut().pop();
                 match r {
-                    Value::Element(el) if schema => Value::Element(Box::new(self.element(&el))),
+                    Value::Element(el) if schema => Value::Element(self.element(&el)),
                     r => r,
                 }
             })
@@ -350,45 +351,58 @@ impl<'a> Eval<'a> {
     }
 
     /// A component's props worked out: bindings kept on bindable props, everything else a plain
-    /// value.
-    pub fn element(&self, el: &Element) -> Element {
+    /// value. Static subtrees are returned shared without cloning.
+    pub fn element(&self, el: &Arc<Element>) -> Arc<Element> {
         if !el.dynamic || !self.step() {
-            return el.clone();
+            return Arc::clone(el);
         }
         let component = self.lib.component(&el.name);
         let mut props = Map::with_capacity(el.props.len());
         for (key, value) in &el.props {
-            let bindable = component.and_then(|c| c.params.iter().find(|p| p.name == *key)).is_some_and(|p| p.bindable);
-            let prev =
-                self.at.replace(At { component: el.name.clone(), statement: el.statement.clone(), prop: key.clone() });
-            let v = self.prop(value, bindable);
-            self.at.replace(prev);
+            let v = match value {
+                Value::Null | Value::Bool(_) | Value::Num(_) | Value::Str(_) | Value::Plan(_) | Value::Pending => {
+                    value.clone()
+                }
+                Value::Element(child) => Value::Element(self.element(child)),
+                _ => {
+                    let bindable =
+                        component.and_then(|c| c.params.iter().find(|p| p.name == *key)).is_some_and(|p| p.bindable);
+                    self.prop(value, bindable, el, key)
+                }
+            };
             props.insert(key.clone(), v);
         }
         // Field by field: `..el.clone()` would copy the old props (the whole subtree) to drop them.
-        Element {
+        Arc::new(Element {
             name: el.name.clone(),
             props,
             statement: el.statement.clone(),
             partial: el.partial,
             dynamic: el.dynamic,
-        }
+        })
     }
 
-    fn prop(&self, value: &Value, bindable: bool) -> Value {
+    fn prop(&self, value: &Value, bindable: bool, el: &Element, key: &str) -> Value {
         match value {
             Value::Bind(target) if !bindable => self.host.state(target),
             Value::Expr(node) => {
                 if let (Node::State(n), true) = (&**node, bindable) {
                     return Value::Bind(n.clone());
                 }
-                match self.eval(node, true) {
-                    Value::Element(el) => Value::Element(Box::new(self.element(&el))),
+                let prev = self.at.replace(At {
+                    component: el.name.clone(),
+                    statement: el.statement.clone(),
+                    prop: key.to_string(),
+                });
+                let evaluated = self.eval(node, true);
+                self.at.replace(prev);
+                match evaluated {
+                    Value::Element(child) => Value::Element(self.element(&child)),
                     Value::List(items) => Value::List(
                         items
                             .into_iter()
                             .map(|i| match i {
-                                Value::Element(el) => Value::Element(Box::new(self.element(&el))),
+                                Value::Element(child) => Value::Element(self.element(&child)),
                                 i => i,
                             })
                             .collect(),
@@ -397,17 +411,17 @@ impl<'a> Eval<'a> {
                     r => r,
                 }
             }
-            Value::List(items) => Value::List(items.iter().map(|v| self.prop(v, bindable)).collect()),
-            Value::Element(el) => Value::Element(Box::new(self.element(el))),
+            Value::List(items) => Value::List(items.iter().map(|v| self.prop(v, bindable, el, key)).collect()),
+            Value::Element(child) => Value::Element(self.element(child)),
             Value::Map(m) if m.values().any(Value::is_object) => {
-                Value::Map(m.iter().map(|(k, v)| (k.clone(), self.prop(v, bindable))).collect())
+                Value::Map(m.iter().map(|(k, v)| (k.clone(), self.prop(v, bindable, el, key))).collect())
             }
             v => v.clone(),
         }
     }
 
     /// The entry's tree, worked out; None when nothing renders.
-    pub fn root(&self, parsed: &Parsed) -> Option<Element> {
+    pub fn root(&self, parsed: &Parsed) -> Option<Arc<Element>> {
         if let Some(root) = &parsed.root {
             return Some(self.element(root));
         }
