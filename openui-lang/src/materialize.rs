@@ -205,15 +205,11 @@ impl<'a> Ctx<'a> {
         let Some(def) = lib.call(&call.name) else {
             return Node::Call(call.with(args, call.named.clone()));
         };
-        if def.lazy {
+        // A built-in reads its args by position (`Eval::args`): naming them would copy each one.
+        if def.lazy || def.builtin {
             return Node::Call(call.with(args, call.named.clone()));
         }
-        let named = if def.builtin {
-            Some(def.params.iter().zip(&args).map(|(p, a)| (p.name.clone(), a.clone())).collect())
-        } else {
-            self.call_args(&call.name, &args, def.kind)
-        };
-        match named {
+        match self.call_args(&call.name, &args, def.kind) {
             Some(named) => Node::Call(call.with(args, Some(named))),
             // An invalid action is an empty plan.
             None if def.kind == Kind::Action => {

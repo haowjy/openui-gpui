@@ -159,7 +159,8 @@ pub enum Node {
 pub struct Call {
     pub name: String,
     pub args: Vec<Node>,
-    /// The args by param name, once the library knows the call.
+    /// The args by param name, once lowering knows a library component, function or action.
+    /// Built-ins have none: they read `args` by position.
     pub named: Option<Vec<(String, Node)>>,
     /// Written with `@` and not a built-in: a library function or action.
     pub func: bool,
