@@ -58,16 +58,19 @@ pub struct Ctx<'a> {
     pub syms: &'a IndexMap<&'a str, &'a Node>,
     pub lib: &'a Library,
     pub report: Report,
-    /// The statement whose text needed closing: only elements written in it are partial.
+    /// The statement whose text needed closing: only it (and values lowered from it) are partial.
     open: Option<&'a str>,
+    /// Bumped whenever lowering enters `open` (or reads a memoized value that did).
+    open_hits: usize,
     pub unresolved: Vec<String>,
     /// Value statements not reached yet from the entry (orphans, once done).
     pub unreached: IndexSet<String>,
     visiting: HashSet<String>,
     cycles: usize,
     /// Memo entries are specific to the lowering mode: a slot in the render tree may be
-    /// pending, but the same statement read into state may not.
-    memo: HashMap<(Mode, String), (Lowered, usize)>,
+    /// pending, but the same statement read into state may not. The bool records whether lowering
+    /// touched `open`.
+    memo: HashMap<(Mode, String), (Lowered, usize, bool)>,
     /// The statements that may be resolved more than once (see [`Ctx::roots`]); None: any.
     reused: Option<HashSet<&'a str>>,
     depth: usize,
@@ -76,7 +79,8 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    /// `partial`: the text needed closing; `open`: the statement that did, if it is lowered.
+    /// `partial`: initial [`Report::partial`] outside any statement; `open`: the statement whose
+    /// text needed closing, if it is lowered.
     pub fn new(
         syms: &'a IndexMap<&'a str, &'a Node>,
         lib: &'a Library,
@@ -88,6 +92,7 @@ impl<'a> Ctx<'a> {
             lib,
             report: Report { errors: Vec::new(), current: None, partial },
             open,
+            open_hits: 0,
             unresolved: Vec::new(),
             unreached: IndexSet::new(),
             visiting: HashSet::new(),
@@ -128,11 +133,19 @@ impl<'a> Ctx<'a> {
         self.reused = Some(reused(self.syms, roots));
     }
 
-    /// Runs `f` with problems naming statement `id`.
+    /// Runs `f` with problems naming statement `id`, holding enum and required-key checks only
+    /// when `id` is the open statement.
     pub fn within<R>(&mut self, id: &str, f: impl FnOnce(&mut Self) -> R) -> R {
         let prev = self.report.current.replace(id.to_string());
+        let prev_partial = self.report.partial;
+        let is_open = self.open == Some(id);
+        self.report.partial = is_open;
+        if is_open {
+            self.open_hits += 1;
+        }
         let out = f(self);
         self.report.current = prev;
+        self.report.partial = prev_partial;
         out
     }
 
@@ -159,16 +172,20 @@ impl<'a> Ctx<'a> {
             return if expr { Lowered::Node(node) } else { Lowered::Value(Value::Expr(Box::new(node))) };
         }
         let key = (mode, name.to_string());
-        if let Some(size) = self.memo.get(&key).map(|(_, size)| *size) {
+        if let Some((size, touched_open)) = self.memo.get(&key).map(|(_, size, touched)| (*size, *touched)) {
             // A reuse costs what the first lowering did: shared references cannot double unseen.
             // Checked before the copy, so a cut-off page copies nothing large.
             if !self.enter(size) {
                 return if expr { Lowered::Node(Node::Null) } else { Lowered::Value(Value::Null) };
             }
+            if touched_open {
+                self.open_hits += 1;
+            }
             return self.memo[&key].0.clone();
         }
         self.visiting.insert(name.to_string());
         let size_before = self.size;
+        let open_before = self.open_hits;
         let out = self.within(name, |ctx| {
             let before = ctx.unresolved.len();
             let out = if let Mode::Expr(at) = mode {
@@ -181,7 +198,7 @@ impl<'a> Ctx<'a> {
                 Lowered::Value(v)
             };
             if ctx.unresolved.len() == before && !ctx.cut && ctx.reused.as_ref().is_none_or(|r| r.contains(name)) {
-                ctx.memo.insert(key, (out.clone(), ctx.size - size_before));
+                ctx.memo.insert(key, (out.clone(), ctx.size - size_before, ctx.open_hits > open_before));
             }
             out
         });
@@ -255,6 +272,7 @@ impl<'a> Ctx<'a> {
 
     /// A library function or action call: its args are computation, never pending.
     fn lower_call(&mut self, call: &Call, scoped: &HashSet<String>) -> Node {
+        let open_before = self.open_hits;
         let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped, At::Plain)).collect();
         let lib = self.lib;
         let Some(def) = lib.call(&call.name) else {
@@ -264,7 +282,13 @@ impl<'a> Ctx<'a> {
         if def.lazy || def.builtin {
             return Node::Call(call.with(args, call.named.clone()));
         }
-        match self.call_args(&call.name, &args, def.kind) {
+        let prev_partial = self.report.partial;
+        if self.open_hits > open_before {
+            self.report.partial = true;
+        }
+        let checked = self.call_args(&call.name, &args, def.kind);
+        self.report.partial = prev_partial;
+        match checked {
             Some(named) => Node::Call(call.with(args, Some(named))),
             // An invalid action is an empty plan.
             None if def.kind == Kind::Action => {
@@ -464,12 +488,19 @@ impl<'a> Ctx<'a> {
         let mut props = Map::with_capacity(def.params.len());
         let mut drop = false;
         for (param, arg) in def.params.iter().zip(&call.args) {
+            let open_before = self.open_hits;
             let value = self.value(arg, pending);
             // Checked before it moves into `props`: a copy here would copy the whole subtree.
+            // If lowering this arg read the open statement, hold enum and required-key checks on it.
+            let prev_partial = self.report.partial;
+            if self.open_hits > open_before {
+                self.report.partial = true;
+            }
             let checked = param
                 .schema
                 .as_ref()
                 .map(|s| check(&value, s, name, &format!("/{}", param.name), lib, &mut self.report));
+            self.report.partial = prev_partial;
             props.insert(param.name.clone(), value);
             let Some(checked) = checked else { continue };
             match checked {
@@ -522,9 +553,7 @@ impl<'a> Ctx<'a> {
             name: name.to_string(),
             props,
             statement: None,
-            // Not `report.partial`: that holds for the whole text, so every finished statement
-            // would read as still being written whenever a chunk ends mid-statement.
-            partial: self.open.is_some() && self.report.current.as_deref() == self.open,
+            partial: self.report.partial,
             dynamic,
         }))
     }

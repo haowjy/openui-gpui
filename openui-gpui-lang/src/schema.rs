@@ -61,7 +61,7 @@ pub enum NoRoot {
 pub struct Report {
     pub errors: Vec<Problem>,
     pub current: Option<String>,
-    /// Text that may still grow: enum checks and required keys wait.
+    /// The statement being checked may still grow: enum checks and required keys wait.
     pub partial: bool,
 }
 
@@ -395,7 +395,7 @@ fn check_leaf(
     }
     let actual = type_of(value);
     let mismatch = if let Some(values) = values {
-        // An enum waits for the stream's end: a partial literal may still grow into a member.
+        // An enum in an open statement waits: a partial literal may still grow into a member.
         if report.partial || !matches!(value, Value::Str(_) | Value::Num(_) | Value::Bool(_)) {
             return Checked::Same;
         }
