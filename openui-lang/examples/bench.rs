@@ -66,9 +66,6 @@ fn stream(chunks: &[&str], lib: &Arc<Library>) -> (Duration, Duration) {
         push += t.elapsed();
         let t = Instant::now();
         page.set_program(parsed, if last { Reply::Ended } else { Reply::Streaming });
-        if last {
-            page.stream_ended();
-        }
         std::hint::black_box(page.tree());
         tree += t.elapsed();
     }

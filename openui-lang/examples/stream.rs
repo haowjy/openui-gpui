@@ -21,13 +21,12 @@ fn main() {
     let mut stream = Stream::new();
     let mut page = Runtime::new(lib.clone());
     for (i, chunk) in reply.iter().enumerate() {
-        let last = i + 1 == reply.len();
-        page.set_program(stream.push(chunk, last, &lib), Reply::Streaming);
+        page.set_program(stream.push(chunk, false, &lib), Reply::Streaming);
         println!("after chunk {}: {}", i + 1, show(&page));
     }
 
     // Queries run once the stream ends; the host fetches and hands the answer back.
-    for effect in page.stream_ended() {
+    for effect in page.set_program(stream.push("", true, &lib), Reply::Ended) {
         if let Effect::Fetch { id, tool, .. } = effect {
             println!("fetch {tool}");
             let rows = Value::from_json(&serde_json::json!({ "rows": [{ "id": 1 }, { "id": 2 }, { "id": 3 }] }));

@@ -218,8 +218,9 @@ impl Runtime {
         out
     }
 
-    /// A new parse of the program, and where its reply stands: queries run once it has
-    /// [`Reply::Ended`] (or at [`Runtime::stream_ended`]).
+    /// A new parse of the program, and where its reply stands. For [`Reply::Ended`] and
+    /// [`Reply::Stopped`], pass a complete parse (no pending values). Only an ended reply
+    /// runs queries.
     pub fn set_program(&mut self, parsed: Parsed, reply: Reply) -> Vec<Effect> {
         self.store.initialize(&parsed.state, &Map::new());
         self.queries.retain(|id, _| parsed.queries.iter().any(|q| q.id == *id));
@@ -234,16 +235,6 @@ impl Runtime {
         self.reply = reply;
         let mut out = vec![Effect::Redraw];
         out.extend(self.run_queries(&HashSet::new()));
-        out
-    }
-
-    /// The host ended the stream: queries may run. A stopped reply stays stopped.
-    pub fn stream_ended(&mut self) -> Vec<Effect> {
-        if self.reply == Reply::Streaming {
-            self.reply = Reply::Ended;
-        }
-        let mut out = self.run_queries(&HashSet::new());
-        out.push(Effect::Redraw);
         out
     }
 

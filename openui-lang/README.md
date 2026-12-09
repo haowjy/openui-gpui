@@ -48,11 +48,11 @@ let mut stream = Stream::new();
 let mut page = Runtime::new(lib.clone());
 
 // As the model's reply arrives:
-page.set_program(stream.push(chunk, is_last_chunk, &lib), Reply::Streaming);
+page.set_program(stream.push(chunk, false, &lib), Reply::Streaming);
 let (tree, problems) = page.tree(); // draw `tree`; a placeholder for each Value::Pending
 
 // When the reply ends, queries run. Fetch, then hand the answer back:
-for effect in page.stream_ended() {
+for effect in page.set_program(stream.push("", true, &lib), Reply::Ended) {
     if let Effect::Fetch { id, tool, args, .. } = effect {
         let answer: Value = call_your_tool(&tool, &args);
         page.deliver(id, Ok(answer), now_ms);
@@ -99,11 +99,13 @@ page shifts as they arrive. This copy leaves a marker in place instead: `Value::
 `Runtime::set_program(parsed, reply)` says where the reply stands:
 
 - `Reply::Streaming`: more may arrive; queries wait.
-- `Reply::Ended`: the reply is complete; queries run (also `Runtime::stream_ended`).
+- `Reply::Ended`: the reply is complete; queries run.
 - `Reply::Stopped`: the reply was cut short (cancelled, connection lost). The page keeps what
   arrived, and its queries never run, not even on a refresh or an `@Run`: the model didn't
   finish writing them. Other actions, mutations included, still run when the person clicks.
-  Parse the text as complete first (`Stream::push("", true, …)`) so no pending value is left.
+
+For either terminal state, pass a complete parse to `set_program` so no pending value is left.
+Use `Stream::push("", true, …)`, or pass the last chunk with `complete = true`.
 
 ## What your app does
 
