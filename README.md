@@ -93,7 +93,7 @@ cargo run --example coverage                # prints the coverage table below
 
 ```toml
 [dependencies]
-openui-gpui = { git = "https://github.com/haowjy/openui-gpui" }
+openui-gpui = "0.1"
 gpui = { package = "gpui-pre", version = "=0.3.16" }   # the GPUI gpui-component 0.13 builds on
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-component = "0.13"
