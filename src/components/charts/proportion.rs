@@ -12,7 +12,7 @@ use gpui_component::{
     plot::shape::{Arc, ArcData},
     v_flex,
 };
-use openui_lang::Element;
+use openui_gpui_lang::Element;
 
 use super::{Ink, Slices, format_value, no_data, series_color, tooltip};
 use crate::render::{Props, Registry, RenderCx};

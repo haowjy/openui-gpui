@@ -7,7 +7,7 @@ use gpui::{
     point, px,
 };
 use gpui_component::v_flex;
-use openui_lang::Element;
+use openui_gpui_lang::Element;
 
 use super::{Axis, Ink, Table, legend, no_data, series_color};
 use crate::render::{Props, Registry, RenderCx};

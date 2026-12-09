@@ -20,9 +20,9 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
-use openui_lang::rules::{self, Rule};
-use openui_lang::runtime::Runtime;
-use openui_lang::{Element, Map, Plan, Step, Value, js};
+use openui_gpui_lang::rules::{self, Rule};
+use openui_gpui_lang::runtime::Runtime;
+use openui_gpui_lang::{Element, Map, Plan, Step, Value, js};
 
 use crate::render::{FormScope, Props, Registry, RenderCx, RuntimeHandle, placeholder};
 

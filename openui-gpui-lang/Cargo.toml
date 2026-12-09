@@ -1,15 +1,13 @@
 [package]
-name = "openui-lang"
-version = "0.1.1"
+name = "openui-gpui-lang"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "OpenUI Lang in Rust: parser, streaming parser, evaluator, runtime, edit merge and message format, checked against OpenUI's conformance fixtures."
-repository = "https://github.com/wenod/openui-lang"
+description = "OpenUI Lang in Rust: parser, streaming parser, evaluator, runtime, edit merge and message format, checked against OpenUI's conformance fixtures. A fork of openui-lang, extended for the openui-gpui renderer."
+repository = "https://github.com/haowjy/openui-gpui"
 readme = "README.md"
 keywords = ["openui", "generative-ui", "llm", "parser", "ui"]
 categories = ["parser-implementations", "gui"]
-# Vendored into openui-gpui and changed there; not published from this tree.
-publish = false
 
 # A port of OpenUI's `@openuidev/lang-core` (MIT, Copyright Thesys Inc.): its licence is
 # LICENSE-openui. No UI toolkit, no async, no C code.

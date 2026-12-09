@@ -4,7 +4,7 @@ use gpui::{
     AnyElement, Hsla, InteractiveElement as _, IntoElement as _, SharedString, StatefulInteractiveElement as _,
     Styled as _, div, prelude::FluentBuilder as _, px, relative,
 };
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use super::{Axis, Frame, Ink, format_value, no_data, num, series_color, tooltip};
 use crate::render::{Props, Registry, RenderCx};

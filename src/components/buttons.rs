@@ -8,7 +8,7 @@ use gpui_component::{
     button::{Button, ButtonRounded, ButtonVariants as _},
     h_flex, v_flex,
 };
-use openui_lang::Element;
+use openui_gpui_lang::Element;
 
 use super::forms;
 use super::icon::icon_of;

@@ -17,7 +17,7 @@ use gpui_component::{
     switch::Switch,
     v_flex,
 };
-use openui_lang::{Element, Map, Value, js};
+use openui_gpui_lang::{Element, Map, Value, js};
 
 use super::{Field, current_value};
 use crate::components::icon::icon_of;

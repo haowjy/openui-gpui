@@ -2,7 +2,7 @@
 //! its tree evaluated after every chunk, as a renderer does. Prints the median milliseconds per
 //! stream, split into `Stream::push` (parse) and `set_program` + `tree()` (evaluate).
 //!
-//! `cargo run -p openui-lang --release --example bench [-- fixture …]`
+//! `cargo run -p openui-gpui-lang --release --example bench [-- fixture …]`
 //!
 //! The fixtures and library are the renderer's (`fixtures/*.oui`, `assets/openui-library.json`
 //! at the repository root); the library is read as given, without the renderer's overrides.
@@ -10,8 +10,8 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use openui_lang::runtime::{Reply, Runtime};
-use openui_lang::{Library, Stream};
+use openui_gpui_lang::runtime::{Reply, Runtime};
+use openui_gpui_lang::{Library, Stream};
 
 const LIBRARY: &str = include_str!("../../assets/openui-library.json");
 const FIXTURES: &[&str] = &["agent-control", "example-form", "sales-review", "dashboard"];

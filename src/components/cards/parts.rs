@@ -9,7 +9,7 @@ use gpui::{
     div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use super::super::data::media::picture;
 use super::super::icon::icon_of;

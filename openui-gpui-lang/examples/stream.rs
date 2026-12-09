@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use openui_lang::runtime::{Effect, Reply, Runtime};
-use openui_lang::{Element, Library, Stream, Value};
+use openui_gpui_lang::runtime::{Effect, Reply, Runtime};
+use openui_gpui_lang::{Element, Library, Stream, Value};
 
 fn main() {
     // The components a model may use. Here, the conformance suite's test library.

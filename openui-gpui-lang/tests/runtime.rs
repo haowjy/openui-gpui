@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use openui_lang::library::Library;
-use openui_lang::parse;
-use openui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
-use openui_lang::value::{Element, Map, Value};
+use openui_gpui_lang::library::Library;
+use openui_gpui_lang::parse;
+use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
+use openui_gpui_lang::value::{Element, Map, Value};
 
 const PROGRAM: &str = r#"root = Stack([Metric("Failed", @Count(@Filter(runs.rows, "state", "==", "failed"))), Input("q", "Filter", $q)])
 $q = "all"
@@ -58,7 +58,7 @@ fn saved_values_show_until_live_ones_come() {
     // Refresh asks again even with nothing changed; a failure then shows, and retries.
     let again = fetches(&rt.refresh());
     assert_eq!(again.len(), 1);
-    rt.deliver(again[0].0, Err(openui_lang::runtime::ToolError::Failed("offline".into())), 2000);
+    rt.deliver(again[0].0, Err(openui_gpui_lang::runtime::ToolError::Failed("offline".into())), 2000);
     assert!(rt.problems().iter().any(|p| p.code == "tool-error"));
     assert_eq!(stat(&rt), Value::Num(1.0), "the last good values stay");
     assert_eq!(fetches(&rt.refresh()).len(), 1);

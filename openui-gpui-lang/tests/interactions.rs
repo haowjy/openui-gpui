@@ -5,10 +5,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use openui_lang::library::Library;
-use openui_lang::parse::parse;
-use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
-use openui_lang::value::{Element, Value};
+use openui_gpui_lang::library::Library;
+use openui_gpui_lang::parse::parse;
+use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
+use openui_gpui_lang::value::{Element, Value};
 use serde_json::{Value as J, json};
 
 fn root() -> PathBuf {

@@ -16,8 +16,8 @@ use gpui_component::{
     tab::{Tab, TabBar},
     v_flex,
 };
-use openui_lang::parse::{Parsed, Statement};
-use openui_lang::{Element, Node};
+use openui_gpui_lang::parse::{Parsed, Statement};
+use openui_gpui_lang::{Element, Node};
 
 use super::markdown;
 use crate::render::{Flow, Props, Registry, RenderCx};

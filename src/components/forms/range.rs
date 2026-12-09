@@ -16,7 +16,7 @@ use gpui_component::{
     v_flex,
 };
 use jiff::civil;
-use openui_lang::{Element, Value, js};
+use openui_gpui_lang::{Element, Value, js};
 
 use super::{Field, current_value, num_text};
 use crate::render::{Props, Registry, RenderCx};

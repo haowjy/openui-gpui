@@ -1,7 +1,7 @@
 // Regenerates the vendored standard library from OpenUI's React package:
 //   cd scripts/library-spec && npm install && node gen.mjs
 // writes, in ../../assets/:
-// - openui-library.json: the spec `openui_lang::Library` reads;
+// - openui-library.json: the spec `openui_gpui_lang::Library` reads;
 // - system-prompt.md: the system prompt models are given for that library;
 // - gateway-system-prompt.txt: the same library as OpenUI Gateway's managed config block
 //   (`generateSystemPrompt({ cloud: true, library })`); the Gateway assembles the prompt

@@ -4,11 +4,11 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use openui_lang::eval::{Eval, Host};
-use openui_lang::library::Library;
-use openui_lang::parse::{Parsed, parse};
-use openui_lang::value::{Map, Step, Value};
-use openui_lang::{merge, rules, stream::Stream};
+use openui_gpui_lang::eval::{Eval, Host};
+use openui_gpui_lang::library::Library;
+use openui_gpui_lang::parse::{Parsed, parse};
+use openui_gpui_lang::value::{Map, Step, Value};
+use openui_gpui_lang::{merge, rules, stream::Stream};
 use serde_json::{Value as J, json};
 
 fn root() -> PathBuf {
@@ -220,7 +220,7 @@ fn run_case(dir: &Path, lib: &Library) -> Vec<String> {
             let mut diffs = compare(&expected, &result(&parsed, lib), None);
             let host = End { parsed: &parsed, lib };
             let tree = Eval::new(lib, &host).root(&parsed).expect("a tree");
-            let text = openui_lang::serialize::program(&tree, &Map::new(), lib);
+            let text = openui_gpui_lang::serialize::program(&tree, &Map::new(), lib);
             let again = result(&parse(&text, lib), lib);
             if again["root"] != expected["root"] {
                 diffs.push(format!("roundtrip: {text:?} parses to {}", again["root"]));

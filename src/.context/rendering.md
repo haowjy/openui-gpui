@@ -5,7 +5,7 @@ follows. Read this before adding a component group.
 
 ## The pipeline
 
-`OpenUiView` (`src/view.rs`) owns an `openui_lang::Stream` and `Runtime`. Every chunk re-parses
+`OpenUiView` (`src/view.rs`) owns an `openui_gpui_lang::Stream` and `Runtime`. Every chunk re-parses
 the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
 (`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
 view re-renders every frame while they show. Those frames come from the animations themselves
@@ -31,7 +31,7 @@ view isn't streaming (`rcx.streaming()` is false), so no placeholder pulses on a
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
-the host (`EventEmitter<openui_lang::runtime::Event>`, re-exported as `ActionEvent`).
+the host (`EventEmitter<openui_gpui_lang::runtime::Event>`, re-exported as `ActionEvent`).
 
 ## Element keys and widget state
 
@@ -84,7 +84,7 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `TextContent("Hel` arrives as text `"Hel"` and grows. Show it. Where a required prop has
   nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. A required
   prop can be missing while streaming: when it refers to a statement not written yet, the prop
-  holds `Value::Pending` (openui-lang's README, "Pending values") and the element still reaches
+  holds `Value::Pending` (openui-gpui-lang's README, "Pending values") and the element still reaches
   you, whether the model wrote it directly or an expression built it (`cond ? Table(…) : …`).
   `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder for it
   while streaming and nothing once stopped. A stopped reply keeps those elements, so gate any

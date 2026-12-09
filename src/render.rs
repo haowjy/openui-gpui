@@ -12,8 +12,8 @@ use gpui::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
-use openui_lang::runtime::Runtime;
-use openui_lang::{Element, Map, Plan, Value, js};
+use openui_gpui_lang::runtime::Runtime;
+use openui_gpui_lang::{Element, Map, Plan, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;

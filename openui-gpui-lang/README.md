@@ -1,9 +1,10 @@
-# openui-lang
+# openui-gpui-lang
 
-> **Vendored copy.** This is [wenod/openui-lang](https://github.com/wenod/openui-lang) 0.1.1
-> (MIT), imported with its history into openui-gpui and changed here for the renderer:
-> faster streaming, pending slots for unresolved references, and stop versus finish. The
-> licences in this directory still apply. Changes meant for upstream go there as PRs.
+> **A fork of [wenod/openui-lang](https://github.com/wenod/openui-lang) 0.1.1** (MIT), imported
+> with its history into [openui-gpui](https://github.com/haowjy/openui-gpui) and published as
+> `openui-gpui-lang`. It adds what the renderer needs: faster streaming, pending slots for
+> unresolved references, and stop versus finish. The licences in this directory still apply.
+> Changes that fit upstream go to wenod/openui-lang as PRs.
 
 [OpenUI Lang](https://github.com/thesysdev/openui) in Rust. OpenUI Lang is the compact language a model writes to describe a user interface. This crate reads it, checks it and runs it without any UI, so a native app, a game engine, a terminal or a server can draw or check what a model wrote.
 
@@ -40,8 +41,8 @@ recorded replies in 8-character chunks, rebuilding the page after each, and prin
 
 ```rust
 use std::sync::Arc;
-use openui_lang::runtime::{Effect, Reply, Runtime};
-use openui_lang::{Library, Stream, Value};
+use openui_gpui_lang::runtime::{Effect, Reply, Runtime};
+use openui_gpui_lang::{Library, Stream, Value};
 
 let lib = Arc::new(Library::from_text(&library_json)?);
 let mut stream = Stream::new();

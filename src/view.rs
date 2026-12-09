@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
-use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
-use openui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
+use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
+use openui_gpui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
 
 use crate::components::forms::Passwords;
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};

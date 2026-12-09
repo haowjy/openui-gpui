@@ -5,8 +5,8 @@ use gpui::{
     Subscription, Window, prelude::FluentBuilder as _,
 };
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use openui_lang::runtime::{Event, Runtime};
-use openui_lang::{Element, Value, js};
+use openui_gpui_lang::runtime::{Event, Runtime};
+use openui_gpui_lang::{Element, Value, js};
 
 use super::{Field, current_value};
 use crate::render::{Props, Registry, RenderCx};

@@ -5,7 +5,7 @@ use gpui::{
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use super::media::picture;
 use crate::components::icon::icon_of;
@@ -69,7 +69,7 @@ fn tag_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let size = props.str("size");
     let tags = props.list("tags").iter().filter_map(|t| match t {
         Value::Str(s) if !s.is_empty() => Some(pill(s.clone(), None, size, None, rcx.cx)),
-        Value::Num(_) | Value::Bool(_) => Some(pill(openui_lang::js::to_string(t), None, size, None, rcx.cx)),
+        Value::Num(_) | Value::Bool(_) => Some(pill(openui_gpui_lang::js::to_string(t), None, size, None, rcx.cx)),
         _ => None,
     });
     h_flex().w_full().flex_wrap().gap_2().children(tags).into_any_element()

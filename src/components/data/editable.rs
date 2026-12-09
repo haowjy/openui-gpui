@@ -22,7 +22,7 @@ use gpui_component::{
     menu::{DropdownMenu as _, PopupMenuItem},
     v_flex,
 };
-use openui_lang::{Element, Map, Value, js};
+use openui_gpui_lang::{Element, Map, Value, js};
 
 use crate::components::icon::lucide_icon;
 use crate::render::{Props, Registry, RenderCx, RuntimeHandle, placeholder};
