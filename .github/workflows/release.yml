@@ -21,45 +21,28 @@ on:
         type: boolean
         default: false
 
-concurrency:
-  group: release-main
-  cancel-in-progress: false
-
 jobs:
-  release:
+  intent:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (!startsWith(github.event.head_commit.message, 'release: v') &&
        !contains(github.event.head_commit.message, 'release:skip'))
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
-      id-token: write
+    outputs:
+      should_release: ${{ steps.intent.outputs.should_release }}
+      dry_run: ${{ steps.intent.outputs.dry_run }}
 
     steps:
-      - name: Checkout main
+      - name: Checkout trigger commit
+        if: github.event_name == 'push'
         uses: actions/checkout@v4
         with:
-          ref: main
-          fetch-depth: 0
+          ref: ${{ github.sha }}
+          fetch-depth: 1
           token: ${{ github.token }}
-
-      - name: Anchor on current main
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          TRIGGER_SHA: ${{ github.sha }}
-        run: |
-          git fetch origin main --force
-          git fetch --tags --force
-          git checkout -B main origin/main
-
-          if [[ "${EVENT_NAME}" == "push" ]]; then
-            if ! git merge-base --is-ancestor "${TRIGGER_SHA}" HEAD; then
-              echo "::error::Trigger commit ${TRIGGER_SHA} is not an ancestor of origin/main."
-              exit 1
-            fi
-          fi
 
       - name: Resolve release intent
         id: intent
@@ -102,17 +85,59 @@ jobs:
           echo "dry_run=false" >> "$GITHUB_OUTPUT"
           echo "::notice::Releasing for PR #${pr_number}."
 
+  release:
+    needs: intent
+    if: needs.intent.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ needs.intent.outputs.dry_run == 'true' && format('release-dry-run-{0}', github.run_id) || 'release-main' }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: read
+      id-token: write
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Anchor on current main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SHA: ${{ github.sha }}
+        run: |
+          git fetch origin main --force
+          git fetch --tags --force
+          git checkout -B main origin/main
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            if ! git merge-base --is-ancestor "${TRIGGER_SHA}" HEAD; then
+              echo "::error::Trigger commit ${TRIGGER_SHA} is not an ancestor of origin/main."
+              exit 1
+            fi
+          fi
+
       - name: Check if trigger is already released
         id: guard
-        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        if: needs.intent.outputs.dry_run != 'true'
         env:
           TRIGGER_SHA: ${{ github.sha }}
         run: |
           release_commit=""
           release_tag=""
+          newest_release_commit=""
+          newest_release_tag=""
 
           while IFS=$'\t' read -r sha subject; do
             if [[ "${subject}" =~ ^release:\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              if [[ -z "${newest_release_commit}" ]]; then
+                newest_release_commit="${sha}"
+                newest_release_tag="${BASH_REMATCH[1]}"
+              fi
               if git show -s --format=%B "${sha}" | grep -Fxq "Release-Trigger: ${TRIGGER_SHA}"; then
                 release_commit="${sha}"
                 release_tag="${BASH_REMATCH[1]}"
@@ -121,16 +146,10 @@ jobs:
             fi
           done < <(git log --first-parent --format=$'%H\t%s' main)
 
-          if [[ -z "${release_commit}" ]]; then
-            newest_release="$(git log --first-parent -1 --format=$'%H\t%s' --grep='^release: v' main || true)"
-            if [[ -n "${newest_release}" ]]; then
-              IFS=$'\t' read -r sha subject <<<"${newest_release}"
-              if [[ "${subject}" =~ ^release:\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
-                 && git merge-base --is-ancestor "${TRIGGER_SHA}" "${sha}"; then
-                release_commit="${sha}"
-                release_tag="${BASH_REMATCH[1]}"
-              fi
-            fi
+          if [[ -z "${release_commit}" && -n "${newest_release_commit}" ]] \
+             && git merge-base --is-ancestor "${TRIGGER_SHA}" "${newest_release_commit}"; then
+            release_commit="${newest_release_commit}"
+            release_tag="${newest_release_tag}"
           fi
 
           if [[ -n "${release_commit}" ]]; then
@@ -144,24 +163,21 @@ jobs:
           fi
 
       - name: Install Linux dependencies
-        if: steps.intent.outputs.should_release == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libwayland-dev
 
       - name: Set up Rust toolchain
-        if: steps.intent.outputs.should_release == 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
 
       - name: Cache Cargo build
-        if: steps.intent.outputs.should_release == 'true'
         uses: Swatinem/rust-cache@v2
 
       - name: Run checks
-        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed != 'true'
+        if: steps.guard.outputs.already_committed != 'true'
         run: |
           cargo fmt --all --check
           cargo clippy --workspace --all-targets -- -D warnings
@@ -169,11 +185,11 @@ jobs:
 
       - name: Bump, render changelog, commit and tag
         id: prepare
-        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed != 'true'
+        if: steps.guard.outputs.already_committed != 'true'
         env:
           EVENT_NAME: ${{ github.event_name }}
           MANUAL_BUMP: ${{ inputs.bump }}
-          DRY_RUN: ${{ steps.intent.outputs.dry_run }}
+          DRY_RUN: ${{ needs.intent.outputs.dry_run }}
           TRIGGER_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -241,6 +257,10 @@ jobs:
             release_base="$(git rev-parse HEAD^)"
             git fetch origin main --force
             git fetch --tags --force
+            if git merge-base --is-ancestor HEAD origin/main; then
+              echo "::notice::Release commit already reached origin/main; continuing with tag and publish."
+              break
+            fi
             if git log --first-parent --format=%s "${release_base}..origin/main" | grep -q '^release: v'; then
               echo "::error::Another release landed on main while this job ran; re-run to resolve."
               exit 1
@@ -271,7 +291,7 @@ jobs:
           echo "release_commit=${release_sha}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure tag exists and checkout release commit
-        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed == 'true'
+        if: steps.guard.outputs.already_committed == 'true'
         env:
           TAG: ${{ steps.guard.outputs.tag }}
           RELEASE_COMMIT: ${{ steps.guard.outputs.release_commit }}
@@ -292,11 +312,11 @@ jobs:
 
       - name: Authenticate with crates.io
         id: crates_auth
-        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        if: needs.intent.outputs.dry_run != 'true'
         uses: rust-lang/crates-io-auth-action@v1
 
       - name: Publish crates to crates.io
-        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        if: needs.intent.outputs.dry_run != 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.crates_auth.outputs.token }}
           VERSION: ${{ steps.prepare.outputs.version || steps.guard.outputs.version }}
@@ -323,7 +343,7 @@ jobs:
           publish_crate openui-gpui
 
       - name: Create GitHub Release
-        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        if: needs.intent.outputs.dry_run != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.prepare.outputs.version || steps.guard.outputs.version }}
