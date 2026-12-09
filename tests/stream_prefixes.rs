@@ -82,3 +82,32 @@ fn stream_every_fixture(cx: &mut TestAppContext, cut: impl Fn(&str, usize) -> bo
         assert!(tree.is_some(), "{}: nothing to draw once complete", fixture.name);
     }
 }
+
+/// A finished statement's schema problem reaches `OpenUiView::problems()` (and fires its observer,
+/// as the demo's inspector uses) while a later statement is still streaming.
+#[gpui::test]
+fn finished_statement_problem_reaches_view_while_streaming(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let observed = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Vec<&'static str>>::new()));
+    let observed_ref = observed.clone();
+    let view = cx.new(OpenUiView::new);
+    let _sub = cx.update(|cx| {
+        cx.observe(&view, move |view, cx| {
+            let codes = view.read(cx).problems().iter().map(|p| p.code).collect();
+            observed_ref.borrow_mut().push(codes);
+        })
+    });
+    // `bad` has an invalid Tag variant ("purple"), followed by an unfinished `tail` statement.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.push_chunk(
+                "root = Stack([bad, tail])\nbad = Tag(\"x\", null, \"sm\", \"purple\")\ntail = TextContent(\"hel",
+                cx,
+            );
+        });
+    });
+    cx.run_until_parked();
+    let codes: Vec<&'static str> = cx.update(|cx| view.read(cx).problems().iter().map(|p| p.code).collect());
+    assert_eq!(codes, vec!["type-mismatch"], "problem should appear before finish");
+    assert!(observed.borrow().iter().any(|c| c == &vec!["type-mismatch"]), "observer should see it mid-stream");
+}

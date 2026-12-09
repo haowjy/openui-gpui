@@ -3,9 +3,10 @@
 use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
-use openui_gpui_lang::parse;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
 use openui_gpui_lang::value::{Element, Map, Value};
+use openui_gpui_lang::{Stream, parse};
+use serde_json::json;
 
 const PROGRAM: &str = r#"root = Stack([Metric("Failed", @Count(@Filter(runs.rows, "state", "==", "failed"))), Input("q", "Filter", $q)])
 $q = "all"
@@ -81,4 +82,97 @@ fn a_stale_answer_is_dropped_and_refresh_is_floored() {
     assert!(fx.contains(&Effect::Wake { at_ms: 30_010 }), "{fx:?}");
     assert!(fetches(&rt.tick(20_000)).is_empty());
     assert_eq!(fetches(&rt.tick(30_010)).len(), 1);
+}
+
+#[test]
+fn finished_statement_schema_problems_appear_while_streaming() {
+    let spec = json!({
+        "id": "partial-report", "version": "1.0.0", "root": "Stack",
+        "schema": {
+            "properties": {
+                "Stack": {"$ref": "#/$defs/Stack"},
+                "Tag": {"$ref": "#/$defs/Tag"},
+                "Chart": {"$ref": "#/$defs/Chart"}
+            },
+            "$defs": {
+                "Stack": {
+                    "type": "object",
+                    "properties": {"children": {"type": "array", "items": {}}},
+                    "required": ["children"]
+                },
+                "Tag": {
+                    "type": "object",
+                    "properties": {
+                        "text": {"type": "string"},
+                        "color": {"type": "string", "enum": ["gray", "green", "red"]}
+                    },
+                    "required": ["text"]
+                },
+                "Chart": {
+                    "type": "object",
+                    "properties": {
+                        "config": {
+                            "type": "object",
+                            "properties": {"kind": {"type": "string"}, "data": {"type": "array"}},
+                            "required": ["kind", "data"]
+                        }
+                    },
+                    "required": ["config"]
+                }
+            }
+        },
+        "components": {
+            "Stack": {"signature": "Stack(children: any[])", "description": "A column"},
+            "Tag": {"signature": "Tag(text: string, color?: string)", "description": "A tag"},
+            "Chart": {"signature": "Chart(config: object)", "description": "A chart"}
+        }
+    });
+    let lib = Library::from_text(&spec.to_string()).unwrap();
+
+    // 1. Enum and required-key problems in finished statements appear immediately even while a
+    //    later statement ends mid-string; the open statement's own enum stays held.
+    let mut s = Stream::new();
+    let p = s.push("root = Stack([bad, badObj, openTag])\n", false, &lib);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+
+    // `bad` is still open: its partial enum waits.
+    let p = s.push("bad = Tag(\"x\", \"pur", false, &lib);
+    assert!(p.errors.is_empty(), "open statement enum should wait: {:?}", p.errors);
+
+    // Completing `bad` while starting `badObj` mid-object: `bad`'s enum problem shows now,
+    // `badObj`'s missing required key waits because `badObj` is still open.
+    let p = s.push("ple\")\nbadObj = Chart({ kind: \"bar\"", false, &lib);
+    assert_eq!(
+        p.errors.iter().map(|e| (e.statement_id.as_deref(), e.code)).collect::<Vec<_>>(),
+        vec![(Some("bad"), "type-mismatch")],
+        "{:?}",
+        p.errors
+    );
+
+    // Completing `badObj` while starting `openTag` mid-enum: both finished problems show now,
+    // and `openTag`'s unfinished `"gr` enum stays held.
+    let p = s.push(" })\nopenTag = Tag(\"y\", \"gr", false, &lib);
+    assert_eq!(
+        p.errors.iter().map(|e| (e.statement_id.as_deref(), e.code)).collect::<Vec<_>>(),
+        vec![(Some("bad"), "type-mismatch"), (Some("badObj"), "missing-required")],
+        "{:?}",
+        p.errors
+    );
+
+    // Completing `openTag` with a valid enum keeps only the two real problems.
+    let p = s.push("een\")\n", true, &lib);
+    assert_eq!(
+        p.errors.iter().map(|e| (e.statement_id.as_deref(), e.code)).collect::<Vec<_>>(),
+        vec![(Some("bad"), "type-mismatch"), (Some("badObj"), "missing-required")],
+        "{:?}",
+        p.errors
+    );
+
+    // 2. A finished statement referencing a value in the open statement holds its check until
+    //    that open statement finishes.
+    let mut s = Stream::new();
+    let p = s.push("root = Stack([Tag(\"x\", tone)])\ntone = \"gr", false, &lib);
+    assert!(p.errors.is_empty(), "ref to open statement should wait: {:?}", p.errors);
+    let p = s.push("een\"\n", true, &lib);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
 }
