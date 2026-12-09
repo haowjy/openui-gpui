@@ -239,7 +239,7 @@ impl<'a> RenderCx<'a> {
 
     /// Some `Query` is fetching: data-bound components show a loading state rather than "no
     /// data" (OpenUI's `useIsQueryLoading`).
-    pub fn queries_loading(&self) -> bool {
+    fn queries_loading(&self) -> bool {
         self.runtime.parsed().queries.iter().any(|q| self.runtime.query_status(&q.id).0)
     }
 
