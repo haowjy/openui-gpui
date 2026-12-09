@@ -11,6 +11,10 @@ the reply (`Stream::push`), hands the program to the runtime, and recomputes the
 re-renders every frame while they show. `render` walks that tree through the `Registry`
 (`src/render.rs`): component name → `Fn(&Element, &mut RenderCx) -> AnyElement`.
 
+`finish` ends the reply (`Reply::Ended`: queries run); `stop` cuts it short (`Reply::Stopped`:
+the page keeps what arrived, streaming visuals end, and no query ever runs); `set_source` takes
+either. Both re-parse the text as complete, so no pending value is left.
+
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
 the host (`EventEmitter<openui_lang::runtime::Event>`, re-exported as `ActionEvent`).

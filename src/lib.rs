@@ -28,7 +28,7 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
-pub use openui_lang::runtime::{Event as ActionEvent, ToolError};
+pub use openui_lang::runtime::{Event as ActionEvent, Reply, ToolError};
 pub use openui_lang::{Element, Library, Value};
 pub use render::{ElementKey, Flow, Props, Registry, RenderCx, RenderFn, RuntimeHandle, placeholder};
 pub use view::{OpenUiView, Tools};

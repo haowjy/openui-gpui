@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use openui_lang::library::Library;
 use openui_lang::parse;
-use openui_lang::runtime::{Effect, Runtime, SavedRead};
+use openui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
 use openui_lang::value::{Element, Map, Value};
 
 const PROGRAM: &str = r#"root = Stack([Metric("Failed", @Count(@Filter(runs.rows, "state", "==", "failed"))), Input("q", "Filter", $q)])
@@ -47,7 +47,7 @@ fn saved_values_show_until_live_ones_come() {
     let saved =
         [("runs".to_string(), SavedRead { args: Value::Null, at_ms: 1, value: rows(&["failed", "failed", "done"]) })];
     rt.restore(&Map::new(), saved.into_iter().collect());
-    let fx = rt.set_program(parse(PROGRAM, &lib), false);
+    let fx = rt.set_program(parse(PROGRAM, &lib), Reply::Ended);
     assert_eq!(stat(&rt), Value::Num(2.0), "saved values before the fetch");
     let (id, _) = fetches(&fx)[0].clone();
     assert_eq!(rt.read_at("runs"), Some(1), "as of the saved read");
@@ -70,7 +70,7 @@ fn a_stale_answer_is_dropped_and_refresh_is_floored() {
     let lib = Arc::new(library());
     let mut rt = Runtime::new(lib.clone());
     rt.min_refresh_ms = 30_000;
-    let first = fetches(&rt.set_program(parse(PROGRAM, &lib), false));
+    let first = fetches(&rt.set_program(parse(PROGRAM, &lib), Reply::Ended));
     let second = fetches(&rt.write("$q", Value::Str("mine".into())));
     assert_eq!(second.len(), 1);
     assert!(rt.deliver(first[0].0, Ok(rows(&["failed"])), 10).is_empty(), "answer for old args dropped");

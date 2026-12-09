@@ -39,7 +39,7 @@ Run them with `cargo test`.
 
 ```rust
 use std::sync::Arc;
-use openui_lang::runtime::{Effect, Runtime};
+use openui_lang::runtime::{Effect, Reply, Runtime};
 use openui_lang::{Library, Stream, Value};
 
 let lib = Arc::new(Library::from_text(&library_json)?);
@@ -47,7 +47,7 @@ let mut stream = Stream::new();
 let mut page = Runtime::new(lib.clone());
 
 // As the model's reply arrives:
-page.set_program(stream.push(chunk, is_last_chunk, &lib), true);
+page.set_program(stream.push(chunk, is_last_chunk, &lib), Reply::Streaming);
 let (tree, problems) = page.tree(); // draw `tree`; a placeholder for each Value::Pending
 
 // When the reply ends, queries run. Fetch, then hand the answer back:
@@ -92,6 +92,17 @@ page shifts as they arrive. This copy leaves a marker in place instead: `Value::
 - **What a host does:** draw a placeholder where it sits (one for a run of them in a column),
   and treat a pending prop as absent when reading it. It is not null: `is_null()` is false,
   `is_pending()` is true; `to_json` writes it as null; schema checks pass it.
+
+## Ending a reply
+
+`Runtime::set_program(parsed, reply)` says where the reply stands:
+
+- `Reply::Streaming`: more may arrive; queries wait.
+- `Reply::Ended`: the reply is complete; queries run (also `Runtime::stream_ended`).
+- `Reply::Stopped`: the reply was cut short (cancelled, connection lost). The page keeps what
+  arrived, and its queries never run, not even on a refresh or an `@Run`: the model didn't
+  finish writing them. Other actions, mutations included, still run when the person clicks.
+  Parse the text as complete first (`Stream::push("", true, …)`) so no pending value is left.
 
 ## What your app does
 

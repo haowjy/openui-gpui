@@ -37,6 +37,18 @@ pub struct Event {
     pub form_name: Option<String>,
 }
 
+/// Where the reply that writes the page stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    /// Still arriving: queries wait for it to end.
+    Streaming,
+    /// Ended: queries run.
+    Ended,
+    /// Cut short (the person cancelled, the connection dropped): the page stays as far as it got
+    /// and its queries never run, since the reply didn't finish writing them. Actions still run.
+    Stopped,
+}
+
 /// Why a fetch failed.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ToolError {
@@ -149,7 +161,7 @@ pub struct Runtime {
     queries: IndexMap<String, QueryState>,
     mutations: IndexMap<String, MutationStatus>,
     saved: IndexMap<String, SavedRead>,
-    streaming: bool,
+    reply: Reply,
     next_id: u64,
     waiting: Option<Waiting>,
     /// The shortest refresh interval honoured.
@@ -166,7 +178,7 @@ impl Runtime {
             queries: IndexMap::new(),
             mutations: IndexMap::new(),
             saved: IndexMap::new(),
-            streaming: true,
+            reply: Reply::Streaming,
             next_id: 0,
             waiting: None,
             min_refresh_ms: 0,
@@ -206,8 +218,9 @@ impl Runtime {
         out
     }
 
-    /// A new parse of the program. `streaming`: queries wait for [`Runtime::stream_ended`].
-    pub fn set_program(&mut self, parsed: Parsed, streaming: bool) -> Vec<Effect> {
+    /// A new parse of the program, and where its reply stands: queries run once it has
+    /// [`Reply::Ended`] (or at [`Runtime::stream_ended`]).
+    pub fn set_program(&mut self, parsed: Parsed, reply: Reply) -> Vec<Effect> {
         self.store.initialize(&parsed.state, &Map::new());
         self.queries.retain(|id, _| parsed.queries.iter().any(|q| q.id == *id));
         for q in &parsed.queries {
@@ -218,17 +231,17 @@ impl Runtime {
             self.mutations.entry(m.id.clone()).or_insert(MutationStatus::Idle);
         }
         self.parsed = parsed;
-        self.streaming = streaming;
+        self.reply = reply;
         let mut out = vec![Effect::Redraw];
-        if !streaming {
-            out.extend(self.run_queries(&HashSet::new()));
-        }
+        out.extend(self.run_queries(&HashSet::new()));
         out
     }
 
-    /// The host ended the stream: queries may run.
+    /// The host ended the stream: queries may run. A stopped reply stays stopped.
     pub fn stream_ended(&mut self) -> Vec<Effect> {
-        self.streaming = false;
+        if self.reply == Reply::Streaming {
+            self.reply = Reply::Ended;
+        }
         let mut out = self.run_queries(&HashSet::new());
         out.push(Effect::Redraw);
         out
@@ -240,7 +253,7 @@ impl Runtime {
 
     /// Fetches every query whose tool or args changed, or that `force` names.
     fn run_queries(&mut self, force: &HashSet<String>) -> Vec<Effect> {
-        if self.streaming {
+        if self.reply != Reply::Ended {
             return Vec::new();
         }
         let blocked = self.cycle_members();

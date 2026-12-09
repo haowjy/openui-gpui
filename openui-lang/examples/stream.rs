@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use openui_lang::runtime::{Effect, Runtime};
+use openui_lang::runtime::{Effect, Reply, Runtime};
 use openui_lang::{Element, Library, Stream, Value};
 
 fn main() {
@@ -22,7 +22,7 @@ fn main() {
     let mut page = Runtime::new(lib.clone());
     for (i, chunk) in reply.iter().enumerate() {
         let last = i + 1 == reply.len();
-        page.set_program(stream.push(chunk, last, &lib), true);
+        page.set_program(stream.push(chunk, last, &lib), Reply::Streaming);
         println!("after chunk {}: {}", i + 1, show(&page));
     }
 
