@@ -8,15 +8,11 @@ CHANGELOG.md rendering, and GitHub Release note extraction.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import datetime
 import json
-import os
 import re
-import stat
 import subprocess
 import sys
-import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -30,7 +26,6 @@ TOP_HEADING_RE = re.compile(r"^#{1,2}\s+")
 SUB_HEADING_RE = re.compile(r"^###\s+(.+?)\s*$")
 RELEASE_HEADING_RE = re.compile(r"^##\s+\[([^\]]+)\]")
 FENCE_RE = re.compile(r"^(`{3,}|~{3,})")
-BACKTICKS_RE = re.compile(r"`+")
 MERGE_PR_SUBJECT_RE = re.compile(r"^Merge pull request #(\d+)(?: |$)")
 BULLET_PREFIX_RE = re.compile(r"^(?:[-*]\s+)?(Added|Changed|Fixed|Removed)\s*:\s*(.+)$", re.I)
 NONE_LINE_RE = re.compile(r"^(?:[-*]\s+)?None(?:\.|\b)", re.I)
@@ -158,21 +153,22 @@ def _resolve_prs_for_commits(shas: Sequence[str]) -> list[dict[str, object]]:
 
 
 def _semver_tags_by_commit() -> dict[str, list[str]]:
-    out = _run(["git", "tag", "--list", "v*", "--format=%(objectname) %(refname:short)"])
+    out = _run(
+        ["git", "tag", "--list", "v*", "--format=%(*objectname)\t%(objectname)\t%(refname:short)"]
+    )
     result: dict[str, list[str]] = {}
     for line in out.splitlines():
         if not line.strip():
             continue
-        _obj, tag = line.split(" ", 1)
+        peeled, obj, tag = line.split("\t", 2)
         if not TAG_RE.match(tag):
             continue
-        commit = _run(["git", "rev-parse", f"{tag}^{{commit}}"]).strip()
-        result.setdefault(commit, []).append(tag)
+        result.setdefault(peeled or obj, []).append(tag)
     return result
 
 
-def _collect_commits_since_release(head: str, since: str | None) -> tuple[list[str], str | None]:
-    head_sha = _run(["git", "rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"]).strip()
+def _collect_commits_since_release(since: str | None) -> tuple[list[str], str | None]:
+    head_sha = _run(["git", "rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).strip()
     if since is not None:
         anchor = _run(["git", "rev-parse", "--verify", "--quiet", f"{since}^{{commit}}"]).strip()
     else:
@@ -215,7 +211,7 @@ def _cmd_resolve_pr(args: argparse.Namespace) -> int:
 
 
 def _cmd_collect_prs(args: argparse.Namespace) -> int:
-    commits, anchor = _collect_commits_since_release(args.head, args.since)
+    commits, anchor = _collect_commits_since_release(args.since)
     if args.trigger_sha:
         trigger = _run(
             ["git", "rev-parse", "--verify", "--quiet", f"{args.trigger_sha}^{{commit}}"]
@@ -224,8 +220,7 @@ def _cmd_collect_prs(args: argparse.Namespace) -> int:
             commits.append(trigger)
 
     prs = _resolve_prs_for_commits(commits)
-    out_path = Path(args.out)
-    _write_atomic(str(out_path), json.dumps(prs, indent=2) + "\n")
+    Path(args.out).write_text(json.dumps(prs, indent=2) + "\n", encoding="utf-8", newline="\n")
     nums = ", ".join(f"#{pr['number']}" for pr in prs) or "none"
     print(
         f"collected {len(prs)} PR(s) since {anchor[:7] if anchor else 'start'} ({nums})",
@@ -290,11 +285,8 @@ def _cmd_next_version(args: argparse.Namespace) -> int:
             raise ReleaseError("no release:patch/minor/major label found in collected PRs")
         bump = RANK_TO_BUMP[best_rank]
 
-    if args.current:
-        base = args.current.lstrip("v")
-    else:
-        latest = _latest_semver_tag()
-        base = latest[1:] if latest else "0.0.0"
+    latest = _latest_semver_tag()
+    base = latest[1:] if latest else "0.0.0"
 
     candidate = _bump_semver(base, bump)
     while _tag_exists(f"v{candidate}"):
@@ -335,39 +327,21 @@ def _cmd_bump(args: argparse.Namespace) -> int:
     root_text = root_toml.read_text(encoding="utf-8")
     root_text = _replace_in_toml_section(root_text, "package", pkg_version_re, args.version)
     root_text = _replace_in_toml_section(root_text, "dependencies", lang_dep_re, args.version)
-    _write_atomic(str(root_toml), root_text)
+    root_toml.write_text(root_text, encoding="utf-8", newline="\n")
 
     lang_text = lang_toml.read_text(encoding="utf-8")
     lang_text = _replace_in_toml_section(lang_text, "package", pkg_version_re, args.version)
-    _write_atomic(str(lang_toml), lang_text)
+    lang_toml.write_text(lang_text, encoding="utf-8", newline="\n")
 
-    if not args.no_lock:
-        _run(["cargo", "update", "--workspace", "--offline"])
+    _run(["cargo", "update", "--workspace", "--offline"])
 
-    print(f"bumped Cargo.toml, openui-gpui-lang/Cargo.toml{'' if args.no_lock else ', Cargo.lock'} to {args.version}")
+    print(f"bumped Cargo.toml, openui-gpui-lang/Cargo.toml, Cargo.lock to {args.version}")
     return 0
 
 
-def _mask_inline(line: str) -> str:
-    masked = list(line)
-    runs = [(m.start(), len(m.group(0))) for m in BACKTICKS_RE.finditer(line)]
-    i = 0
-    while i < len(runs):
-        start, length = runs[i]
-        close = next((j for j in range(i + 1, len(runs)) if runs[j][1] == length), None)
-        if close is None:
-            i += 1
-            continue
-        for pos in range(start, runs[close][0] + length):
-            masked[pos] = "x"
-        i = close + 1
-    return "".join(masked)
-
-
-def _strip_comments(lines: Sequence[str]) -> tuple[list[str], list[str]]:
-    """Return (visible, clean) lines with HTML comments stripped outside code spans/fences."""
-    visible: list[str] = []
-    clean: list[str] = []
+def _strip_fences_and_comments(lines: Sequence[str]) -> list[str]:
+    """Drop fenced code blocks and strip HTML comments outside inline code spans."""
+    out: list[str] = []
     fence: str | None = None
     in_comment = False
 
@@ -377,55 +351,62 @@ def _strip_comments(lines: Sequence[str]) -> tuple[list[str], list[str]]:
             tail = stripped.rstrip()
             if tail and set(tail) == {fence[0]} and len(tail) >= len(fence):
                 fence = None
-            visible.append("")
-            clean.append(line.rstrip())
+            out.append("")
             continue
 
         if in_comment:
-            end = _mask_inline(line).find("-->")
+            end = line.find("-->")
             if end == -1:
-                visible.append("")
-                clean.append("")
+                out.append("")
                 continue
-            prose = line[end + 3 :]
+            line = line[end + 3 :]
             in_comment = False
-        else:
-            fence_match = FENCE_RE.match(stripped)
-            if fence_match:
-                fence = fence_match.group(1)
-                visible.append("")
-                clean.append(line.rstrip())
+        elif m := FENCE_RE.match(stripped):
+            fence = m.group(1)
+            out.append("")
+            continue
+
+        parts: list[str] = []
+        pos = 0
+        n = len(line)
+        while pos < n:
+            if line[pos] == "`":
+                tick_end = pos
+                while tick_end < n and line[tick_end] == "`":
+                    tick_end += 1
+                ticks = line[pos:tick_end]
+                close = line.find(ticks, tick_end)
+                if close != -1:
+                    parts.append(line[pos : close + len(ticks)])
+                    pos = close + len(ticks)
+                    continue
+                parts.append(ticks)
+                pos = tick_end
                 continue
-            prose = line
+            if line.startswith("<!--", pos):
+                end = line.find("-->", pos + 4)
+                if end == -1:
+                    in_comment = True
+                    break
+                pos = end + 3
+                continue
+            parts.append(line[pos])
+            pos += 1
+        out.append("".join(parts).rstrip())
 
-        masked = _mask_inline(prose)
-        while (start := masked.find("<!--")) != -1:
-            end = masked.find("-->", start + 4)
-            if end == -1:
-                prose = prose[:start]
-                masked = masked[:start]
-                in_comment = True
-                break
-            prose = prose[:start] + prose[end + 3 :]
-            masked = masked[:start] + masked[end + 3 :]
-
-        visible.append(masked.rstrip())
-        clean.append(prose.rstrip())
-
-    return visible, clean
+    return out
 
 
 def _parse_pr_changelog(body: str, pr_number: int) -> dict[str, list[str]]:
     """Extract grouped changelog bullets from one PR body's `## Changelog` section."""
-    lines = body.splitlines()
-    visible, clean = _strip_comments(lines)
+    clean = _strip_fences_and_comments(body.splitlines())
 
-    start = next((i for i, line in enumerate(visible) if CHANGELOG_HEADING_RE.match(line)), None)
+    start = next((i for i, line in enumerate(clean) if CHANGELOG_HEADING_RE.match(line)), None)
     if start is None:
         return {}
     end = next(
-        (i for i in range(start + 1, len(visible)) if TOP_HEADING_RE.match(visible[i])),
-        len(visible),
+        (i for i in range(start + 1, len(clean)) if TOP_HEADING_RE.match(clean[i])),
+        len(clean),
     )
 
     grouped: dict[str, list[str]] = {}
@@ -436,10 +417,9 @@ def _parse_pr_changelog(body: str, pr_number: int) -> dict[str, list[str]]:
         if not text:
             continue
 
-        sub = SUB_HEADING_RE.match(visible[i].strip())
+        sub = SUB_HEADING_RE.match(text)
         if sub:
-            heading_name = SECTION_BY_LOWER.get(sub.group(1).strip().lower())
-            current_section = heading_name
+            current_section = SECTION_BY_LOWER.get(sub.group(1).strip().lower())
             continue
 
         if NONE_LINE_RE.match(text):
@@ -497,26 +477,6 @@ def _render_release_block(
     return "\n".join(block)
 
 
-def _write_atomic(path: str, content: str) -> None:
-    directory = os.path.dirname(os.path.abspath(path)) or "."
-    mode = None
-    with contextlib.suppress(OSError):
-        mode = os.stat(path).st_mode
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".release-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(content)
-            fh.flush()
-            os.fsync(fh.fileno())
-        if mode is not None:
-            os.chmod(tmp, stat.S_IMODE(mode))
-        os.replace(tmp, path)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp)
-        raise
-
-
 def _cmd_changelog(args: argparse.Namespace) -> int:
     _parse_semver(args.version)
     if not DATE_RE.match(args.date):
@@ -531,11 +491,9 @@ def _cmd_changelog(args: argparse.Namespace) -> int:
         return 0
 
     changelog_path = Path(args.changelog)
-    existing = changelog_path.read_text(encoding="utf-8")
-    lines = existing.splitlines()
-    visible, _ = _strip_comments(lines)
+    lines = changelog_path.read_text(encoding="utf-8").splitlines()
 
-    for idx, line in enumerate(visible):
+    for idx, line in enumerate(lines):
         match = RELEASE_HEADING_RE.match(line)
         if match and match.group(1) == args.version:
             raise ReleaseError(
@@ -543,7 +501,7 @@ def _cmd_changelog(args: argparse.Namespace) -> int:
             )
 
     insert_at = next(
-        (idx for idx, line in enumerate(visible) if RELEASE_HEADING_RE.match(line)),
+        (idx for idx, line in enumerate(lines) if RELEASE_HEADING_RE.match(line)),
         len(lines),
     )
 
@@ -561,7 +519,7 @@ def _cmd_changelog(args: argparse.Namespace) -> int:
     if after:
         parts.append("\n".join(after))
 
-    _write_atomic(str(changelog_path), "\n\n".join(parts).rstrip("\n") + "\n")
+    changelog_path.write_text("\n\n".join(parts).rstrip("\n") + "\n", encoding="utf-8", newline="\n")
     print(block)
     return 0
 
@@ -569,12 +527,11 @@ def _cmd_changelog(args: argparse.Namespace) -> int:
 def _cmd_extract(args: argparse.Namespace) -> int:
     _parse_semver(args.version)
     lines = Path(args.changelog).read_text(encoding="utf-8").splitlines()
-    visible, _ = _strip_comments(lines)
 
     start = next(
         (
             idx
-            for idx, line in enumerate(visible)
+            for idx, line in enumerate(lines)
             if (m := RELEASE_HEADING_RE.match(line)) is not None and m.group(1) == args.version
         ),
         None,
@@ -583,8 +540,8 @@ def _cmd_extract(args: argparse.Namespace) -> int:
         raise ReleaseError(f"{args.changelog} has no '## [{args.version}]' section")
 
     end = next(
-        (idx for idx in range(start + 1, len(visible)) if TOP_HEADING_RE.match(visible[idx])),
-        len(visible),
+        (idx for idx in range(start + 1, len(lines)) if TOP_HEADING_RE.match(lines[idx])),
+        len(lines),
     )
     body = list(lines[start + 1 : end])
     while body and not body[0].strip():
@@ -608,18 +565,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "collect-prs", help="Collect merged PRs since the last release commit or v* tag."
     )
     p_collect.add_argument("--out", required=True)
-    p_collect.add_argument("--head", default="HEAD")
     p_collect.add_argument("--since", default=None)
     p_collect.add_argument("--trigger-sha", default=None)
 
     p_next = sub.add_parser("next-version", help="Compute the next semver version from git tags.")
     p_next.add_argument("--bump", choices=("patch", "minor", "major"), default=None)
     p_next.add_argument("--prs-json", default=None)
-    p_next.add_argument("--current", default=None)
 
     p_bump = sub.add_parser("bump", help="Bump Cargo.toml, openui-gpui-lang/Cargo.toml, Cargo.lock.")
     p_bump.add_argument("--version", required=True)
-    p_bump.add_argument("--no-lock", action="store_true")
 
     p_changelog = sub.add_parser("changelog", help="Render PR notes into CHANGELOG.md.")
     p_changelog.add_argument("--prs-json", required=True)
