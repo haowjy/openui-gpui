@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use openui_lang::library::Library;
 use openui_lang::parse::{Parsed, parse};
-use openui_lang::runtime::{Effect, Runtime};
+use openui_lang::runtime::{Effect, Reply, Runtime};
 use openui_lang::value::Value;
 use serde_json::json;
 
@@ -97,7 +97,7 @@ fn a_query_waits_for_the_query_it_reads() {
     let lib = Arc::new(library());
     let mut rt = Runtime::new(lib.clone());
     let program = "root = Stack([Metric(\"n\", @Count(details.rows))])\nfirst = Query(\"a\", {}, {id: null})\ndetails = Query(\"b\", {id: first.id}, {rows: []})";
-    let fx = fetched(&rt.set_program(parse(program, &lib), false));
+    let fx = fetched(&rt.set_program(parse(program, &lib), Reply::Ended));
     assert_eq!(fx.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(), ["a"], "b waits for a");
     let fx = fetched(&rt.deliver(fx[0].0, Ok(Value::from_json(&json!({"id": 7}))), 1));
     assert_eq!(fx.len(), 1, "{fx:?}");
@@ -116,7 +116,7 @@ fn state_through_a_statement_refetches() {
     let lib = Arc::new(library());
     let mut rt = Runtime::new(lib.clone());
     let program = "root = Stack([])\n$q = \"all\"\nfilter = $q\nruns = Query(\"runs\", {filter: filter}, {rows: []})";
-    let fx = fetched(&rt.set_program(parse(program, &lib), false));
+    let fx = fetched(&rt.set_program(parse(program, &lib), Reply::Ended));
     assert_eq!(fx.len(), 1);
     assert_eq!(fx[0].2, json!({"filter": "all"}));
     let fx = fetched(&rt.write("$q", Value::Str("mine".into())));

@@ -10,7 +10,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use openui_lang::runtime::Runtime;
+use openui_lang::runtime::{Reply, Runtime};
 use openui_lang::{Library, Stream};
 
 const LIBRARY: &str = include_str!("../../assets/openui-library.json");
@@ -65,7 +65,7 @@ fn stream(chunks: &[&str], lib: &Arc<Library>) -> (Duration, Duration) {
         let parsed = stream.push(chunk, last, lib);
         push += t.elapsed();
         let t = Instant::now();
-        page.set_program(parsed, !last);
+        page.set_program(parsed, if last { Reply::Ended } else { Reply::Streaming });
         if last {
             page.stream_ended();
         }

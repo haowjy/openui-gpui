@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use openui_lang::library::Library;
 use openui_lang::parse::parse;
-use openui_lang::runtime::{Effect, Event, Runtime, ToolError};
+use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
 use openui_lang::value::{Element, Value};
 use serde_json::{Value as J, json};
 
@@ -92,7 +92,7 @@ fn run(dir: &Path, lib: &Arc<Library>) -> Vec<String> {
         host.tools.insert(steps[i]["tool"].as_str().unwrap().into(), steps[i]["result"].clone());
         i += 1;
     }
-    let fx = rt.set_program(parse(&program, lib), false);
+    let fx = rt.set_program(parse(&program, lib), Reply::Ended);
     host.run(&mut rt, fx);
     let mut diffs = Vec::new();
     for (k, s) in steps.iter().enumerate().skip(i) {

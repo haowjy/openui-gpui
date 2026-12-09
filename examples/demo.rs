@@ -26,7 +26,7 @@ use gpui_component::{
     spinner::Spinner,
     v_flex,
 };
-use openui_gpui::{ActionEvent, OpenUiView};
+use openui_gpui::{ActionEvent, OpenUiView, Reply};
 
 /// The reply the demo opens with and lists first.
 const FLAGSHIP: &str = "agent-control";
@@ -145,7 +145,7 @@ impl Demo {
             return;
         }
         let source = &self.fixtures[self.current].source;
-        self.view.update(cx, |view, cx| view.set_source(source, true, cx));
+        self.view.update(cx, |view, cx| view.set_source(source, Reply::Ended, cx));
         self.fed = source.len();
         cx.notify();
     }

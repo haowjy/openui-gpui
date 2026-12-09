@@ -28,7 +28,7 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
-pub use openui_lang::runtime::{Event as ActionEvent, ToolError};
+pub use openui_lang::runtime::{Event as ActionEvent, Reply, ToolError};
 pub use openui_lang::{Element, Library, Map, Value};
 pub use render::{ElementKey, Flow, Props, Registry, RenderCx, RenderFn, RuntimeHandle, placeholder};
 pub use view::{OpenUiView, Tools};
@@ -51,17 +51,8 @@ pub const GATEWAY_SYSTEM_PROMPT: &str = include_str!("../assets/gateway-system-p
 /// OpenUI's standard component library (`openuiLibrary`, 82 components), as the parser reads it.
 pub fn standard_library() -> Arc<Library> {
     static LIBRARY: LazyLock<Arc<Library>> = LazyLock::new(|| {
-        let mut library = Library::from_text(include_str!("../assets/openui-library.json"))
+        let library = Library::from_text(include_str!("../assets/openui-library.json"))
             .expect("the vendored library spec is valid JSON");
-        // A model writes a form's `Buttons` last (the prompt's own example does), and an element
-        // whose required prop is still an unresolved reference is dropped: the whole form would
-        // stay hidden until the reply's final line. Read as optional, the form draws field by
-        // field and its buttons appear when they arrive. The prompt still asks for them.
-        if let Some(form) = library.components.get_mut("Form")
-            && let Some(buttons) = form.params.iter_mut().find(|p| p.name == "buttons")
-        {
-            buttons.required = false;
-        }
         Arc::new(library)
     });
     LIBRARY.clone()

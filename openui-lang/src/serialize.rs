@@ -99,7 +99,7 @@ fn plan(p: &Plan, lib: &Library) -> String {
 
 fn value(v: &Value, lib: &Library, named: &mut IndexMap<String, String>) -> String {
     match v {
-        Value::Null => "null".into(),
+        Value::Null | Value::Pending => "null".into(),
         Value::Str(s) => string(s),
         Value::Num(n) => js::number_to_string(*n),
         Value::Bool(b) => b.to_string(),

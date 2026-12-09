@@ -241,7 +241,8 @@ fn slot_refs(s: &serde_json::Map<String, J>) -> Vec<Option<String>> {
 pub fn check(value: &Value, schema: &J, component: &str, path: &str, lib: &Library, report: &mut Report) -> Checked {
     let Some(s) = schema.as_object() else { return Checked::Same };
     match value {
-        Value::Null | Value::Expr(_) => return Checked::Same,
+        // A pending value is checked once it arrives.
+        Value::Null | Value::Expr(_) | Value::Pending => return Checked::Same,
         Value::Element(el) => {
             // Only a component's position is checked here; its own args are checked apart.
             if composite(s) {

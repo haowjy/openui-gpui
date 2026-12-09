@@ -109,6 +109,7 @@ cx.subscribe(&view, |_, event: &ActionEvent, _| {
 .detach();
 view.update(cx, |view, cx| view.push_chunk(chunk, cx)); // as each chunk arrives
 view.update(cx, |view, cx| view.finish(cx));            // when the reply ends; queries run now
+view.update(cx, |view, cx| view.stop(cx));              // or when it is cut short; no queries run
 ```
 
 A `Query("count_orders", {}, …)` statement calls your `Tools` with the tool name and its

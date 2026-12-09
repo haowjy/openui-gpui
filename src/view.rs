@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
-use openui_lang::runtime::{Effect, Event, Runtime, ToolError};
+use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
 use openui_lang::{Element, Library, Parsed, Problem, Stream, Value};
 
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
@@ -23,7 +23,8 @@ pub trait Tools {
 /// A page of OpenUI Lang, drawn as it streams in.
 ///
 /// Feed it with [`push_chunk`](Self::push_chunk) as the reply arrives and
-/// [`finish`](Self::finish) when it ends (queries run then). Subscribe to it for the
+/// [`finish`](Self::finish) when it ends (queries run then), or [`stop`](Self::stop) when it is
+/// cut short. Subscribe to it for the
 /// [`Event`]s its actions raise (`continue_conversation`, `open_url`, library actions).
 ///
 /// The view sizes to its content; put it in a scrollable parent for long pages.
@@ -83,20 +84,29 @@ impl OpenUiView {
     /// The next piece of the reply.
     pub fn push_chunk(&mut self, chunk: &str, cx: &mut Context<Self>) {
         let parsed = self.stream.push(chunk, false, &self.library);
-        self.load(parsed, false, cx);
+        self.load(parsed, Reply::Streaming, cx);
     }
 
     /// The reply ended: the page is complete and its queries run.
     pub fn finish(&mut self, cx: &mut Context<Self>) {
         let parsed = self.stream.push("", true, &self.library);
-        self.load(parsed, true, cx);
+        self.load(parsed, Reply::Ended, cx);
     }
 
-    /// The whole reply so far, e.g. from a host that keeps the text itself. Text that extends
-    /// the previous text parses incrementally; anything else starts over.
-    pub fn set_source(&mut self, text: &str, complete: bool, cx: &mut Context<Self>) {
-        let parsed = self.stream.set(text, complete, &self.library);
-        self.load(parsed, complete, cx);
+    /// The reply was cut short (cancelled, or the connection dropped): the page stops streaming
+    /// and stays as far as it got. Its queries never run: the reply didn't finish writing them.
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        let parsed = self.stream.push("", true, &self.library);
+        self.load(parsed, Reply::Stopped, cx);
+    }
+
+    /// The whole reply so far, e.g. from a host that keeps the text itself, and where it stands
+    /// ([`Reply::Ended`] as [`finish`](Self::finish), [`Reply::Stopped`] as
+    /// [`stop`](Self::stop)). Text that extends the previous text parses incrementally; anything
+    /// else starts over.
+    pub fn set_source(&mut self, text: &str, reply: Reply, cx: &mut Context<Self>) {
+        let parsed = self.stream.set(text, reply != Reply::Streaming, &self.library);
+        self.load(parsed, reply, cx);
     }
 
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
@@ -115,7 +125,8 @@ impl OpenUiView {
         self.stream.text()
     }
 
-    /// Chunks are arriving and [`finish`](Self::finish) hasn't been called.
+    /// Chunks are arriving and neither [`finish`](Self::finish) nor [`stop`](Self::stop) has
+    /// been called.
     pub fn is_streaming(&self) -> bool {
         self.streaming
     }
@@ -133,9 +144,9 @@ impl OpenUiView {
         &mut self.runtime
     }
 
-    fn load(&mut self, parsed: Parsed, complete: bool, cx: &mut Context<Self>) {
-        self.streaming = !complete;
-        let effects = self.runtime.set_program(parsed, !complete);
+    fn load(&mut self, parsed: Parsed, reply: Reply, cx: &mut Context<Self>) {
+        self.streaming = reply == Reply::Streaming;
+        let effects = self.runtime.set_program(parsed, reply);
         self.apply(effects, cx);
     }
 

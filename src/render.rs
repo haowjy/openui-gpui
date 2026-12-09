@@ -12,9 +12,8 @@ use gpui::{
     Styled as _, WeakEntity, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
-use openui_lang::parse::Statement;
 use openui_lang::runtime::Runtime;
-use openui_lang::{Element, Map, Node, Plan, Value, js};
+use openui_lang::{Element, Map, Plan, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
@@ -342,6 +341,8 @@ impl<'a> RenderCx<'a> {
                 let children = self.render_list(items, slot);
                 (!children.is_empty()).then(|| v_flex().w_full().gap_3().children(children).into_any_element())
             }
+            // Only while streaming: a complete reply has no pending values.
+            Value::Pending => Some(self.slot_placeholder()),
             Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Expr(_) => None,
             Value::Str(s) if s.is_empty() => None,
             v => Some(div().child(js::to_string(v)).into_any_element()),
@@ -349,26 +350,12 @@ impl<'a> RenderCx<'a> {
     }
 
     /// Prop `prop` of `el` rendered as a list of children: each item a component or text. While
-    /// the reply streams, a skeleton holds the place of children it hasn't written yet, so they
-    /// arrive where they belong instead of pushing in above what is already drawn. In a row each
-    /// missing child gets its own slot, so the row's items keep their width as the rest arrive.
+    /// the reply streams, a skeleton holds the place of a child it has referred to but not yet
+    /// written ([`Value::Pending`]), so children arrive where they belong instead of pushing in
+    /// above what is already drawn; and one while a partial element has no children yet.
     pub fn children(&mut self, el: &Element, prop: &str) -> Vec<AnyElement> {
         let mut out = match el.props.get(prop) {
-            Some(Value::List(items)) => {
-                let waiting = self.waiting_slots(el, prop, items);
-                let mut out = Vec::with_capacity(items.len() + waiting.len());
-                let mut holes = waiting.iter().peekable();
-                for i in 0..=items.len() {
-                    if let Some(&(_, count)) = holes.next_if(|(at, _)| *at == i) {
-                        let count = if self.flow == Flow::Column { 1 } else { count };
-                        out.extend((0..count).map(|_| self.slot_placeholder()));
-                    }
-                    if let Some(item) = items.get(i) {
-                        out.extend(self.render_value(item, &format!("{prop}.{i}")));
-                    }
-                }
-                out
-            }
+            Some(Value::List(items)) => self.render_list(items, prop),
             Some(v) => self.render_value(v, prop).into_iter().collect(),
             None => Vec::new(),
         };
@@ -378,9 +365,9 @@ impl<'a> RenderCx<'a> {
         out
     }
 
-    /// A skeleton for one child that hasn't arrived: a bar in a column; in a row, a share of
-    /// the row like the `Card` that usually fills it. A run of missing children in a column
-    /// shares one bar.
+    /// A skeleton for a child that hasn't arrived: a bar in a column; in a row, a share of the
+    /// row like the `Card` that usually fills it, so the row's items keep their width as the
+    /// rest arrive.
     fn slot_placeholder(&self) -> AnyElement {
         match self.flow {
             Flow::Column => placeholder().into_any_element(),
@@ -389,75 +376,22 @@ impl<'a> RenderCx<'a> {
         }
     }
 
-    /// Where in `items` (the evaluated list prop `prop` of `el`) children the reply has written
-    /// but not yet defined go, as `(i, count)`: `count` children before `items[i]`; in a column
-    /// the run is one slot.
-    ///
-    /// The parser leaves no hole for a reference to a statement that hasn't streamed in, or for
-    /// a component dropped while a required prop is such a reference; it just shortens the list.
-    /// So the list as written (`planner = Card([plannerHead, plannerTags, …])`) is walked beside
-    /// the evaluated one. Only for an element written as its own statement: an inline one has no
-    /// source to look up, and its children simply append as they arrive.
-    fn waiting_slots(&self, el: &Element, prop: &str, items: &[Value]) -> Vec<(usize, usize)> {
-        let mut slots = Vec::new();
-        if !self.streaming {
-            return slots;
-        }
-        let parsed = self.runtime.parsed();
-        let library = self.runtime.library();
-        let written = el
-            .statement
-            .as_ref()
-            .and_then(|s| match parsed.statements.get(s).map(|s| &**s) {
-                Some(Statement::Value { expr: Node::Call(call), .. }) if call.name == el.name => Some(call),
-                _ => None,
-            })
-            .and_then(|call| {
-                let at = library.component(&el.name)?.params.iter().position(|p| p.name == prop)?;
-                match call.args.get(at)? {
-                    Node::List(written) => Some(written),
-                    _ => None,
-                }
-            });
-        let Some(written) = written else { return slots };
-        let is_component = |node: &Node| matches!(node, Node::Call(c) if library.component(&c.name).is_some());
-        let mut next = 0;
-        for node in written {
-            let arrived = match (node, items.get(next)) {
-                (_, None) => false,
-                (Node::Ref(name), Some(item)) => match parsed.statements.get(name).map(|s| &**s) {
-                    None => false,
-                    // A component statement evaluates to an element carrying its name.
-                    Some(Statement::Value { expr, .. }) if is_component(expr) => {
-                        matches!(item, Value::Element(e) if e.statement.as_deref() == Some(name.as_str()))
-                    }
-                    // Anything else (an expression, a query result) always takes its slot.
-                    Some(_) => true,
-                },
-                (Node::Call(c), Some(item)) if is_component(node) => {
-                    matches!(item, Value::Element(e) if e.statement.is_none() && e.name == c.name)
-                }
-                (_, Some(_)) => true,
-            };
-            if arrived {
-                next += 1;
-            } else {
-                match slots.last_mut() {
-                    Some((at, count)) if *at == next => *count += 1,
-                    _ => slots.push((next, 1)),
-                }
-            }
-        }
-        slots
-    }
-
     /// Prop `prop` of `el` rendered as one child, if it holds something.
     pub fn child(&mut self, el: &Element, prop: &str) -> Option<AnyElement> {
         el.props.get(prop).and_then(|v| self.render_value(v, prop))
     }
 
+    /// The items of a list, each keyed by its index. In a column a run of pending items shares
+    /// one skeleton; in a row each keeps its own share.
     fn render_list(&mut self, items: &[Value], slot: &str) -> Vec<AnyElement> {
-        items.iter().enumerate().filter_map(|(i, item)| self.render_value(item, &format!("{slot}.{i}"))).collect()
+        let mut out = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            if item.is_pending() && self.flow == Flow::Column && i > 0 && items[i - 1].is_pending() {
+                continue;
+            }
+            out.extend(self.render_value(item, &format!("{slot}.{i}")));
+        }
+        out
     }
 
     fn child_key(&mut self, el: &Element, slot: &str) -> ElementKey {
@@ -508,8 +442,9 @@ impl<'a> Props<'a> {
         Props(&el.props)
     }
 
+    /// A prop with a value: null and pending (not arrived yet) read as absent.
     pub fn get(&self, name: &str) -> Option<&'a Value> {
-        self.0.get(name).filter(|v| !v.is_null())
+        self.0.get(name).filter(|v| !v.is_null() && !v.is_pending())
     }
 
     /// Text: a string, or a number/boolean as JavaScript prints it.

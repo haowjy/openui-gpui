@@ -34,7 +34,7 @@ use gpui_component::{
     v_flex,
 };
 use llm::{Delta, Endpoint, Role};
-use openui_gpui::{ActionEvent, OpenUiView};
+use openui_gpui::{ActionEvent, OpenUiView, Reply};
 use openui_lang::{merge::merge, message};
 
 /// Requests to start from, on an empty chat.
@@ -246,6 +246,12 @@ impl Turn {
     /// Hands the reply so far to the view. `base`: the previous page, should this reply edit it.
     fn show(&mut self, base: Option<String>, cx: &mut App) {
         let streaming = matches!(self.state, TurnState::Streaming);
+        // A failed or cancelled request stops the page where it got to; its queries never run.
+        let reply = match self.state {
+            TurnState::Streaming => Reply::Streaming,
+            TurnState::Done { .. } => Reply::Ended,
+            TurnState::Failed(_) | TurnState::Stopped => Reply::Stopped,
+        };
         let content = self.reply_content(streaming);
         if let Shape::Unknown = self.shape
             && let Some(first) = first_statement(&content)
@@ -263,7 +269,7 @@ impl Turn {
             Shape::Edit { base } => merge(base, &content),
             _ => content,
         };
-        self.view.update(cx, |view, cx| view.set_source(&source, !streaming, cx));
+        self.view.update(cx, |view, cx| view.set_source(&source, reply, cx));
     }
 
     /// The reply ended without a single statement: the model wrote prose.

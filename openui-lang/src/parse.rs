@@ -139,7 +139,7 @@ pub fn parse(input: &str, lib: &Library) -> Parsed {
         insert(&mut map, s);
     }
     let count = map.len();
-    build(map, incomplete, count, lib, None)
+    build(map, incomplete, false, count, lib, None)
 }
 
 /// A `$name` at the very end of streamed text that may still grow, and the statements it is in.
@@ -254,10 +254,13 @@ fn component_call(node: Option<&Node>) -> Option<&str> {
     }
 }
 
-/// Builds the result from the statements (spec §2.2–2.4).
+/// Builds the result from the statements (spec §2.2–2.4). `incomplete`: the text needed
+/// closing; `streaming`: more text may arrive, so references to statements not written yet are
+/// [`Value::Pending`].
 pub fn build(
     map: IndexMap<String, Arc<Statement>>,
     incomplete: bool,
+    streaming: bool,
     count: usize,
     lib: &Library,
     partial_ref: Option<&PartialRef>,
@@ -272,7 +275,7 @@ pub fn build(
             .map(|s| (s.id().to_string(), true))
     };
     let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
-    let mut ctx = Ctx::new(&syms, lib, incomplete);
+    let mut ctx = Ctx::new(&syms, lib, incomplete, streaming);
     // Lowered below without a reference: the entry, and state, queries and mutations.
     let direct = map.iter().filter(|(_, s)| !matches!(&***s, Statement::Value { .. })).map(|(id, _)| id.as_str());
     ctx.roots(entry.iter().map(|e| e.0.as_str()).chain(direct));
