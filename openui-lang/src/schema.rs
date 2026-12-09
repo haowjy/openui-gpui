@@ -180,11 +180,11 @@ pub fn type_name(schema: &J) -> Option<String> {
     s.get("type").and_then(J::as_str).map(str::to_string)
 }
 
-fn enum_values(s: &serde_json::Map<String, J>) -> Option<Vec<J>> {
+fn enum_values(s: &serde_json::Map<String, J>) -> Option<&[J]> {
     if let Some(e) = s.get("enum").and_then(J::as_array) {
-        return Some(e.clone());
+        return Some(e);
     }
-    s.get("const").map(|c| vec![c.clone()])
+    s.get("const").map(std::slice::from_ref)
 }
 
 fn scalar_type(s: &serde_json::Map<String, J>) -> Option<&'static str> {
