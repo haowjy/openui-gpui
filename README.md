@@ -90,13 +90,15 @@ prompt, so a model can write live `Query` dashboards for coding-agent runs and t
 
 ## Use it in your app
 
-```toml
-[dependencies]
-openui-gpui = "0.2"
-gpui = { package = "gpui-pre", version = "=0.3.16" }   # the GPUI gpui-component 0.13 builds on
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
-gpui-component = "0.13"
+```sh
+cargo add openui-gpui gpui-component@0.13
+cargo add gpui-pre@=0.3.16 --rename gpui
+cargo add gpui-pre-platform@=0.3.16 --rename gpui_platform
 ```
+
+The GPUI crates are pinned exactly because your app must build against the same GPUI that
+gpui-component 0.13 and openui-gpui use; a second copy would give you two incompatible sets of
+GPUI types.
 
 [`examples/minimal.rs`](examples/minimal.rs) is a whole app in 60 lines
 (`cargo run --example minimal`). The parts that matter:
