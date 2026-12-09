@@ -338,17 +338,25 @@ pub(super) fn x_tick(frac: f32, width: f32, text: SharedString) -> gpui::Div {
     div().absolute().top_0().left(relative(frac)).ml(px(-width / 2.)).w(px(width)).text_center().truncate().child(text)
 }
 
-/// A category label occupying its share (`span`, 0..=1) of the plot centred on `frac`, capped so
-/// edge ticks stay inside the plot without shifting off-centre, with a small inset between neighbours.
+/// A category label occupying its share (`span`, 0..=1) of the plot centred on `frac`, clamped
+/// independently at the plot edges so thinned edge ticks keep the full room up to their neighbour
+/// without overlapping, with a small inset between neighbours.
 fn x_band_tick(frac: f32, span: f32, text: SharedString) -> gpui::Div {
-    let half = (span / 2.).min(frac).min(1. - frac).max(0.);
-    div()
-        .absolute()
-        .top_0()
-        .left(relative(frac - half))
-        .w(relative(half * 2.))
-        .px_1()
-        .child(div().w_full().text_center().truncate().child(text))
+    let raw_left = frac - span / 2.;
+    let raw_right = frac + span / 2.;
+    let left = raw_left.max(0.);
+    let right = raw_right.min(1.);
+    let label = div().w_full().truncate().child(text);
+    // Clamped edge ticks (only when stride > 1) hug the edge they sit beside so short labels stay
+    // under their bar/point while longer ones grow into the open side toward the next tick.
+    let label = if raw_left < -1e-4 && raw_right <= 1. + 1e-4 {
+        label.text_left()
+    } else if raw_right > 1. + 1e-4 && raw_left >= -1e-4 {
+        label.text_right()
+    } else {
+        label.text_center()
+    };
+    div().absolute().top_0().left(relative(left)).w(relative((right - left).max(0.))).px_1().child(label)
 }
 
 /// How a [`Frame`] sizes each x-axis tick label.
