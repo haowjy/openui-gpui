@@ -158,15 +158,26 @@ struct Action {
 }
 
 impl Action {
-    /// A click handler for card `label` with its details `context`. The context reaches the
-    /// assistant on each `@ToAssistant` step; with no plan the card sends its label with it.
+    /// A click handler for card `index` (props `card`) of a block of `noun`s ("Snippet card").
+    /// The card's label is `title`, else its `id`, else "Snippet card 2". Its `itemIndex` and
+    /// `itemId`, then the `details` it has, reach the assistant on each `@ToAssistant` step; with
+    /// no plan the card sends its label with them.
     fn on_click(
         &self,
         rcx: &RenderCx,
-        label: String,
-        context: Map,
+        card: Props,
+        index: usize,
+        noun: &str,
+        title: Option<String>,
+        details: impl IntoIterator<Item = (&'static str, Option<Value>)>,
     ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
-        let context: Map = context.into_iter().filter(|(_, v)| !v.is_null()).collect();
+        let id = card.text("id").map(String::from);
+        let label = title.or(id.clone()).unwrap_or_else(|| format!("{noun} {}", index + 1));
+        let context: Map = [("itemIndex", Some(Value::Num(index as f64))), ("itemId", id.map(Value::Str))]
+            .into_iter()
+            .chain(details)
+            .filter_map(|(k, v)| Some((k.into(), v?)))
+            .collect();
         let suffix = format!("Selected item: {}", Value::Map(context).to_json());
         let plan = match self.plan.clone() {
             Some(mut plan) => {
@@ -228,6 +239,11 @@ fn nested_text(item: Props, slot: &str, prop: &str) -> Option<String> {
     item.element(slot).and_then(|el| Props::of(el).text(prop)).map(Into::into)
 }
 
+/// Text for a click's details.
+fn text(s: Option<impl Into<String>>) -> Option<Value> {
+    s.map(|s| Value::Str(s.into()))
+}
+
 /// A copy of `el` with props replaced, as OpenUI's blocks size their children (`size: "xs"`).
 fn with_props(el: &Element, set: &[(&str, &str)], remove: &[&str]) -> Element {
     let mut el = el.clone();
@@ -258,16 +274,18 @@ fn snippet_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut R
     let rhs = rhs.or_else(|| action.is_some().then(|| chevron(rcx).into_any_element()));
     let click = action.map(|a| {
         let title = nested_text(props, "lhs", "title");
-        let id = props.text("id").map(String::from);
-        let label = title.clone().or(id.clone()).unwrap_or_else(|| format!("Snippet card {}", index + 1));
-        let context = Map::from_iter([
-            ("itemIndex".into(), Value::Num(index as f64)),
-            ("itemId".into(), id.map_or(Value::Null, Value::Str)),
-            ("itemTitle".into(), title.map_or(Value::Null, Value::Str)),
-            ("itemSubtitle".into(), nested_text(props, "lhs", "subtitle").map_or(Value::Null, Value::Str)),
-            ("itemValue".into(), nested_text(props, "rhs", "value").map_or(Value::Null, Value::Str)),
-        ]);
-        a.on_click(rcx, label, context)
+        a.on_click(
+            rcx,
+            props,
+            index,
+            "Snippet card",
+            title.clone(),
+            [
+                ("itemTitle", text(title)),
+                ("itemSubtitle", text(nested_text(props, "lhs", "subtitle"))),
+                ("itemValue", text(nested_text(props, "rhs", "value"))),
+            ],
+        )
     });
     let card = surface(rcx, 14.)
         .flex_row()
@@ -288,15 +306,14 @@ fn overview_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut 
     let bottom = slot(el, "bottom", 24., rcx);
     let click = action.map(|a| {
         let title = nested_text(props, "top", "title").or_else(|| nested_text(props, "top", "value"));
-        let id = props.text("id").map(String::from);
-        let label = title.clone().or(id.clone()).unwrap_or_else(|| format!("Overview card {}", index + 1));
-        let context = Map::from_iter([
-            ("itemIndex".into(), Value::Num(index as f64)),
-            ("itemId".into(), id.map_or(Value::Null, Value::Str)),
-            ("itemTitle".into(), title.map_or(Value::Null, Value::Str)),
-            ("itemValue".into(), nested_text(props, "bottom", "value").map_or(Value::Null, Value::Str)),
-        ]);
-        a.on_click(rcx, label, context)
+        a.on_click(
+            rcx,
+            props,
+            index,
+            "Overview card",
+            title.clone(),
+            [("itemTitle", text(title)), ("itemValue", text(nested_text(props, "bottom", "value")))],
+        )
     });
     let top_row = h_flex()
         .w_full()
@@ -364,22 +381,20 @@ fn context_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut R
             .child(markdown(rcx, "body", b))
     });
     let click = action.map(|a| {
-        let id = props.text("id").map(String::from);
-        let label = title_text
-            .clone()
-            .filter(|t| !t.is_empty())
-            .or(id.clone())
-            .unwrap_or_else(|| format!("Context card {}", index + 1));
-        let context = Map::from_iter([
-            ("itemIndex".into(), Value::Num(index as f64)),
-            ("itemId".into(), id.map_or(Value::Null, Value::Str)),
-            ("itemTitle".into(), title_text.map_or(Value::Null, Value::Str)),
-            ("itemBody".into(), props.text("body").map_or(Value::Null, |b| Value::Str(b.into()))),
-            ("itemBgColor".into(), props.text("bgColor").map_or(Value::Null, |b| Value::Str(b.into()))),
-            ("itemBgImageSrc".into(), image.map_or(Value::Null, |s| Value::Str(s.into()))),
-            ("itemBgImageAlt".into(), props.text("bgImageAlt").map_or(Value::Null, |s| Value::Str(s.into()))),
-        ]);
-        a.on_click(rcx, label, context)
+        a.on_click(
+            rcx,
+            props,
+            index,
+            "Context card",
+            title_text.clone().filter(|t| !t.is_empty()),
+            [
+                ("itemTitle", text(title_text)),
+                ("itemBody", text(props.text("body"))),
+                ("itemBgColor", text(props.text("bgColor"))),
+                ("itemBgImageSrc", text(image)),
+                ("itemBgImageAlt", text(props.text("bgImageAlt"))),
+            ],
+        )
     });
     let theme = rcx.cx.theme();
     let fill = match props.str("bgColor") {
@@ -463,36 +478,27 @@ fn composite_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut
         let header_text = |keys: &[&str]| keys.iter().find_map(|k| nested_text(props, "header", k));
         let title = header_text(&["title", "value"]);
         let alt = header_text(&["alt"]);
-        let id = props.text("id").map(String::from);
-        let label =
-            title.clone().or(alt.clone()).or(id.clone()).unwrap_or_else(|| format!("Composite card {}", index + 1));
         let footer = match props.get("footer") {
             Some(Value::Map(f)) => Some(Props(f)),
             _ => None,
         };
-        let context = Map::from_iter([
-            ("itemIndex".into(), Value::Num(index as f64)),
-            ("itemId".into(), id.map_or(Value::Null, Value::Str)),
-            ("itemHeaderTitle".into(), title.map_or(Value::Null, Value::Str)),
-            ("itemHeaderSubtitle".into(), header_text(&["subtitle", "subtext"]).map_or(Value::Null, Value::Str)),
-            ("itemHeaderAlt".into(), alt.map_or(Value::Null, Value::Str)),
-            ("itemBodyCount".into(), Value::Num(props.list("body").len() as f64)),
-            (
-                "itemFooterPrice".into(),
-                footer
-                    .and_then(|f| f.element("price"))
-                    .and_then(|p| Props::of(p).text("value"))
-                    .map_or(Value::Null, |v| Value::Str(v.into())),
-            ),
-            (
-                "itemFooterButtonLabel".into(),
-                footer
-                    .and_then(|f| f.element("button"))
-                    .and_then(|b| Props::of(b).text("label"))
-                    .map_or(Value::Null, |v| Value::Str(v.into())),
-            ),
-        ]);
-        a.on_click(rcx, label, context)
+        let footer_text =
+            |slot: &str, prop: &str| footer.and_then(|f| f.element(slot)).and_then(|e| Props::of(e).text(prop));
+        a.on_click(
+            rcx,
+            props,
+            index,
+            "Composite card",
+            title.clone().or(alt.clone()),
+            [
+                ("itemHeaderTitle", text(title)),
+                ("itemHeaderSubtitle", text(header_text(&["subtitle", "subtext"]))),
+                ("itemHeaderAlt", text(alt)),
+                ("itemBodyCount", Some(Value::Num(props.list("body").len() as f64))),
+                ("itemFooterPrice", text(footer_text("price", "value"))),
+                ("itemFooterButtonLabel", text(footer_text("button", "label"))),
+            ],
+        )
     });
     let has_body = !body.is_empty();
     let has_footer = !footer.is_empty();
@@ -513,17 +519,19 @@ fn visual_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut Re
     let image = props.str("bgImageSrc");
     let click = action.map(|a| {
         let title = nested_text(props, "body", "value");
-        let id = props.text("id").map(String::from);
-        let label = title.clone().or(id.clone()).unwrap_or_else(|| format!("Visual card {}", index + 1));
-        let context = Map::from_iter([
-            ("itemIndex".into(), Value::Num(index as f64)),
-            ("itemId".into(), id.map_or(Value::Null, Value::Str)),
-            ("itemTitle".into(), title.map_or(Value::Null, Value::Str)),
-            ("itemTag".into(), nested_text(props, "tag", "text").map_or(Value::Null, Value::Str)),
-            ("itemBgImageSrc".into(), image.map_or(Value::Null, |s| Value::Str(s.into()))),
-            ("itemBgImageAlt".into(), props.text("bgImageAlt").map_or(Value::Null, |s| Value::Str(s.into()))),
-        ]);
-        a.on_click(rcx, label, context)
+        a.on_click(
+            rcx,
+            props,
+            index,
+            "Visual card",
+            title.clone(),
+            [
+                ("itemTitle", text(title)),
+                ("itemTag", text(nested_text(props, "tag", "text"))),
+                ("itemBgImageSrc", text(image)),
+                ("itemBgImageAlt", text(props.text("bgImageAlt"))),
+            ],
+        )
     });
     let theme = rcx.cx.theme();
     let shade = linear_gradient(180., linear_color_stop(rgba(0x0000001f), 0.), linear_color_stop(rgba(0x0000008f), 1.));
