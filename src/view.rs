@@ -96,7 +96,10 @@ impl OpenUiView {
     /// The reply was cut short (cancelled, or the connection dropped): the page stops streaming
     /// and stays as far as it got. Its queries never run: the reply didn't finish writing them.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        let parsed = self.stream.push("", true, &self.library);
+        // The last streaming parse, not a complete one: a complete parse drops what still
+        // waits on text that will never come (a `Form` before its buttons, and what the person
+        // typed in it). Its pending values draw as nothing once the view isn't streaming.
+        let parsed = self.stream.push("", false, &self.library);
         self.load(parsed, Reply::Stopped, cx);
     }
 
@@ -105,7 +108,7 @@ impl OpenUiView {
     /// [`stop`](Self::stop)). Text that extends the previous text parses incrementally; anything
     /// else starts over.
     pub fn set_source(&mut self, text: &str, reply: Reply, cx: &mut Context<Self>) {
-        let parsed = self.stream.set(text, reply != Reply::Streaming, &self.library);
+        let parsed = self.stream.set(text, reply == Reply::Ended, &self.library);
         self.load(parsed, reply, cx);
     }
 

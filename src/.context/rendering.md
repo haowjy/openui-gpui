@@ -13,7 +13,10 @@ re-renders every frame while they show. `render` walks that tree through the `Re
 
 `finish` ends the reply (`Reply::Ended`: queries run); `stop` cuts it short (`Reply::Stopped`:
 the page keeps what arrived, streaming visuals end, and no query ever runs); `set_source` takes
-either. Both re-parse the text as complete, so no pending value is left.
+either. `finish` re-parses the text as complete, so no pending value is left. `stop` keeps the
+last streaming parse: a complete one would drop a `Form` still waiting on its buttons, with
+what the person typed in it. Its pending values stay in the tree and draw as nothing once the
+view isn't streaming (`rcx.streaming()` is false), so no placeholder pulses on a stopped page.
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
@@ -71,8 +74,12 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. A required
   prop can be missing while streaming: when it refers to a statement not written yet, the prop
   holds `Value::Pending` (openui-lang's README, "Pending values") and the element still reaches
-  you, whether the model wrote it directly or an expression built it (`cond ? Table(…) : …`). `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder
-  for it. An element missing a required arg it hasn't written at all is still dropped.
+  you, whether the model wrote it directly or an expression built it (`cond ? Table(…) : …`).
+  `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder for it
+  while streaming and nothing once stopped. A stopped reply keeps those elements, so gate any
+  placeholder of your own for a missing prop on `rcx.streaming()` or `rcx.loading()`: on a
+  stopped page the element draws without the prop. An element missing a required arg it
+  hasn't written at all is still dropped.
 - **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
   reply streams it draws a placeholder for each pending item, a child the model has referred to
   but not written yet (in a column a run of them shares one bar; in a row each gets its own

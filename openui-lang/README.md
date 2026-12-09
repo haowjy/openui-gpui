@@ -92,12 +92,14 @@ page shifts as they arrive. This copy leaves a marker in place instead: `Value::
   required prop that is
   pending doesn't drop its component, so a `Form` draws before its `Buttons` line arrives. A
   reference that is part of a cycle is not pending: more text won't resolve it.
-- **When:** only while the stream may still grow (`Stream::push(chunk, false, …)`). Once it
-  is complete (`push(…, true)`, or `parse`), every pending value goes back to what upstream
-  does: the item is dropped, the component missing a required prop is dropped. A finished page
-  never holds one, so the conformance suite is unchanged.
-- **What a host does:** draw a placeholder where it sits (one for a run of them in a column),
-  and treat a pending prop as absent when reading it. It is not null: `is_null()` is false,
+- **When:** only while the stream may still grow (`Stream::push(chunk, false, …)`), and in a
+  stopped reply, which keeps its last streaming parse ("Ending a reply"). Once it is complete
+  (`push(…, true)`, or `parse`), every pending value goes back to what upstream does: the item
+  is dropped, the component missing a required prop is dropped. A finished page never holds
+  one, so the conformance suite is unchanged.
+- **What a host does:** while streaming, draw a placeholder where it sits (one for a run of
+  them in a column); in a stopped reply, draw nothing there. Either way, treat a pending prop
+  as absent when reading it. It is not null: `is_null()` is false,
   `is_pending()` is true; `to_json` writes it as null; schema checks pass it.
 
 ## Ending a reply
@@ -106,12 +108,19 @@ page shifts as they arrive. This copy leaves a marker in place instead: `Value::
 
 - `Reply::Streaming`: more may arrive; queries wait.
 - `Reply::Ended`: the reply is complete; queries run.
-- `Reply::Stopped`: the reply was cut short (cancelled, connection lost). The page keeps what
-  arrived, and its queries never run, not even on a refresh or an `@Run`: the model didn't
-  finish writing them. Other actions, mutations included, still run when the person clicks.
+- `Reply::Stopped`: the reply was cut short (cancelled, connection lost, a length limit). The
+  page keeps what arrived, and its queries never run, not even on a refresh or an `@Run`: the
+  model didn't finish writing them. Other actions, mutations included, still run when the
+  person clicks.
 
-For either terminal state, pass a complete parse to `set_program` so no pending value is left.
-Use `Stream::push("", true, …)`, or pass the last chunk with `complete = true`.
+For `Ended`, pass a complete parse: `Stream::push("", true, …)`, or the last chunk with
+`complete = true`. No pending value is left, and the result matches `parse` of the whole text.
+
+For `Stopped`, pass the last streaming parse: `Stream::push("", false, …)`. A complete parse
+would drop what still waits on text that will never come (a `Form` streamed before its
+`Buttons` line, with what the person typed in it, or the whole page when the root waits on a
+required prop). The page keeps its pending values, and the host draws each as nothing: no
+placeholder, no pulse. A component with a pending required prop stays, the prop absent.
 
 ## What your app does
 

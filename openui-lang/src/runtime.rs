@@ -44,8 +44,9 @@ pub enum Reply {
     Streaming,
     /// Ended: queries run.
     Ended,
-    /// Cut short (the person cancelled, the connection dropped): the page stays as far as it got
-    /// and its queries never run, since the reply didn't finish writing them. Actions still run.
+    /// Cut short (the person cancelled, the connection dropped, a length limit): the page stays
+    /// as far as it got, pending values included, and its queries never run, since the reply
+    /// didn't finish writing them. Actions still run.
     Stopped,
 }
 
@@ -218,8 +219,9 @@ impl Runtime {
         out
     }
 
-    /// A new parse of the program, and where its reply stands. For [`Reply::Ended`] and
-    /// [`Reply::Stopped`], pass a complete parse (no pending values). Only an ended reply
+    /// A new parse of the program, and where its reply stands. For [`Reply::Ended`], pass a
+    /// complete parse (no pending values); for [`Reply::Stopped`], the last streaming parse, so
+    /// the page keeps what arrived (its pending values draw as nothing). Only an ended reply
     /// runs queries.
     pub fn set_program(&mut self, parsed: Parsed, reply: Reply) -> Vec<Effect> {
         self.store.initialize(&parsed.state, &Map::new());

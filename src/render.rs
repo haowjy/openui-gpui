@@ -342,8 +342,8 @@ impl<'a> RenderCx<'a> {
                 let children = self.render_list(items, slot);
                 (!children.is_empty()).then(|| v_flex().w_full().gap_3().children(children).into_any_element())
             }
-            // Only while streaming: a complete reply has no pending values.
-            Value::Pending => Some(self.slot_placeholder()),
+            // A stopped reply keeps its pending values: they show nothing once it isn't streaming.
+            Value::Pending => self.streaming.then(|| self.slot_placeholder()),
             Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Expr(_) => None,
             Value::Str(s) if s.is_empty() => None,
             v => Some(div().child(js::to_string(v)).into_any_element()),

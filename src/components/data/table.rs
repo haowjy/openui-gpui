@@ -188,7 +188,7 @@ fn cell(c: &Column, row: usize, rcx: &mut RenderCx) -> TableCell {
                 rcx.enter(c.el, &format!("columns.{}", c.index), |rcx| rcx.render(child, &format!("data.{row}")));
             cell.child(child)
         }
-        Some(Value::Pending) => cell.child(placeholder()),
+        Some(Value::Pending) if rcx.streaming() => cell.child(placeholder()),
         Some(v) if !v.is_null() => cell.child(div().truncate().child(js::to_string(v))),
         _ => cell,
     }
