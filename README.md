@@ -29,12 +29,15 @@ widgets.
   with validation, card blocks, modal. [Table below](#spec-coverage).
 - **Streaming**: half-written strings show as they grow, prose fades in word by word,
   statements that haven't arrived hold a placeholder of the right size, and widgets keep
-  their state, focus and typed values across every re-parse. A test streams every fixture
-  through the renderer prefix by prefix and fails on any panic.
-- **The full language**, through [`openui-lang`](https://crates.io/crates/openui-lang)
-  (passes OpenUI's 1.0 conformance fixtures): `$state` bindings, `Query`/`Mutation` with
-  your data tools, actions (`@Set`, `@Run`, `@ToAssistant`, `@OpenUrl`), form rules, and
-  edit replies that change only some statements.
+  their state, focus and typed values across every re-parse. A reply cut short keeps what
+  arrived and runs no queries. A test streams every fixture through the renderer prefix by
+  prefix and fails on any panic.
+- **The full language**, through `openui-lang/`, a vendored and extended copy of
+  [wenod/openui-lang](https://github.com/wenod/openui-lang) (passes OpenUI's 1.0 conformance
+  fixtures). It streams faster than OpenUI's own JS parser (`@openuidev/lang-core` 1.3.0):
+  46 ms against 57 ms for the largest fixture on a Ryzen 9 5900X. It covers `$state`
+  bindings, `Query`/`Mutation` with your data tools, actions (`@Set`, `@Run`,
+  `@ToAssistant`, `@OpenUrl`), form rules, and edit replies that change only some statements.
 
 ## Run it
 
@@ -75,7 +78,8 @@ Gateway too.
 
 ```sh
 cargo test                                  # streams every fixture through the renderer (~20 s)
-cargo test --release -- --ignored           # the same, one character at a time
+cargo test --release -- --ignored           # the same, one character at a time (opens one window)
+cargo run -p openui-lang --release --example bench  # parse + evaluate cost per streamed fixture
 cargo run -p snapshot -- agent-control      # renders a fixture mid-stream to snapshots/out/*.png
 cargo run --example coverage                # prints the coverage table below
 ```
