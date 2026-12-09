@@ -1,0 +1,22 @@
+# openui-gpui
+
+A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
+
+- Parsing and the runtime come from the `openui-lang` crate; don't fork it.
+- GPUI is `gpui-pre` =0.3.16 (renamed `gpui`), the version gpui-component 0.13 builds on.
+- How rendering works, element keys and widget state, and how to add a component group:
+  `src/.context/rendering.md`.
+- `fixtures/*.oui` are recorded replies; every one is streamed by `tests/stream_prefixes.rs`,
+  listed in the demo, and rendered by `cargo run -p snapshot`. `cargo test` draws every 16th
+  prefix plus both sides of each line break (~20 s in debug); the one-character sweep is
+  ignored by default (~4 min in debug): run `cargo test --release -- --ignored` after changing
+  how partial input is parsed or drawn.
+- `examples/minimal.rs` is quoted by the README's "Use it in your app"; change both together.
+- `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
+  Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
+  server; never print or log the key.
+- Look at the snapshot PNGs after changing a renderer. Pass `--font "Fira Sans"` where the
+  system UI font is variable: the headless text system can't pick bold from a variable font.
+- Remote images (`Image`, `ImageBlock`, `ImageGallery`, `ListItem` URLs) load only when the host
+  installs an HTTP client (`cx.set_http_client`): GPUI's default refuses every request. The demo, chat
+  example and snapshot harness use `examples/common::UreqClient`.

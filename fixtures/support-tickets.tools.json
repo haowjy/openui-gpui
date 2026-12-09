@@ -1,0 +1,18 @@
+{
+  "list_tickets": {
+    "rows": [
+      { "id": "T-4821", "subject": "Card declined on annual plan renewal", "customer": "Northwind", "priority": 3, "priorityLabel": "Urgent", "status": "open", "ageHours": 2 },
+      { "id": "T-4817", "subject": "Export to CSV drops the last column", "customer": "Globex", "priority": 2, "priorityLabel": "High", "status": "open", "ageHours": 7 },
+      { "id": "T-4809", "subject": "SSO login loops back to the sign-in page", "customer": "Initech", "priority": 3, "priorityLabel": "Urgent", "status": "waiting", "ageHours": 11 },
+      { "id": "T-4802", "subject": "Wrong VAT rate on invoice 2026-118", "customer": "Umbrella", "priority": 2, "priorityLabel": "High", "status": "open", "ageHours": 19 },
+      { "id": "T-4796", "subject": "Webhook retries flood our endpoint", "customer": "Hooli", "priority": 2, "priorityLabel": "High", "status": "waiting", "ageHours": 26 },
+      { "id": "T-4790", "subject": "Dark mode makes chart labels unreadable", "customer": "Stark Industries", "priority": 1, "priorityLabel": "Normal", "status": "open", "ageHours": 31 },
+      { "id": "T-4781", "subject": "Request: invoice addressed to a subsidiary", "customer": "Wayne Enterprises", "priority": 1, "priorityLabel": "Normal", "status": "open", "ageHours": 40 },
+      { "id": "T-4774", "subject": "API rate limit lower than the plan states", "customer": "Acme Corp", "priority": 2, "priorityLabel": "High", "status": "open", "ageHours": 46 },
+      { "id": "T-4768", "subject": "Seat count not updated after removing users", "customer": "Soylent", "priority": 1, "priorityLabel": "Normal", "status": "waiting", "ageHours": 52 },
+      { "id": "T-4760", "subject": "Mobile app crashes when opening attachments", "customer": "Cyberdyne", "priority": 3, "priorityLabel": "Urgent", "status": "open", "ageHours": 58 },
+      { "id": "T-4751", "subject": "Duplicate invoice emails every month", "customer": "Vandelay", "priority": 1, "priorityLabel": "Normal", "status": "open", "ageHours": 71 },
+      { "id": "T-4743", "subject": "Audit log missing role changes", "customer": "Tyrell", "priority": 2, "priorityLabel": "High", "status": "open", "ageHours": 84 }
+    ]
+  }
+}

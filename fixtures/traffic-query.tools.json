@@ -1,0 +1,31 @@
+{
+  "get_daily_traffic": {
+    "rows": [
+      { "day": "Mon", "views": 4210, "visitors": 1830 },
+      { "day": "Tue", "views": 4580, "visitors": 1960 },
+      { "day": "Wed", "views": 5120, "visitors": 2240 },
+      { "day": "Thu", "views": 4870, "visitors": 2105 },
+      { "day": "Fri", "views": 3990, "visitors": 1760 },
+      { "day": "Sat", "views": 2650, "visitors": 1210 },
+      { "day": "Sun", "views": 2810, "visitors": 1290 }
+    ]
+  },
+  "get_traffic_sources": {
+    "rows": [
+      { "source": "Search", "visits": 6120 },
+      { "source": "Direct", "visits": 3410 },
+      { "source": "Social", "visits": 1980 },
+      { "source": "Referral", "visits": 1290 },
+      { "source": "Email", "visits": 640 }
+    ]
+  },
+  "get_top_pages": {
+    "rows": [
+      { "path": "/pricing", "views": 5230 },
+      { "path": "/docs/getting-started", "views": 4110 },
+      { "path": "/blog/streaming-ui", "views": 2980 },
+      { "path": "/", "views": 2410 },
+      { "path": "/changelog", "views": 1320 }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+root = Card([header, chart, note])
+header = CardHeader("Load test: latency vs. throughput", "Each point is one 60-second run; size is error count")
+chart = ScatterChart([v1, v2], "Requests per second", "p95 latency (ms)")
+v1 = ScatterSeries("Release 4.1", [Point(200, 48, 0), Point(400, 52, 1), Point(600, 61, 2), Point(800, 79, 4), Point(1000, 112, 9), Point(1200, 188, 21)])
+v2 = ScatterSeries("Release 4.2", [Point(200, 41, 0), Point(400, 44, 0), Point(600, 47, 1), Point(800, 55, 1), Point(1000, 68, 3), Point(1200, 91, 6), Point(1400, 130, 12)])
+note = TextContent("Release 4.2 holds p95 under 100 ms up to **1,200 rps**, about 200 rps more headroom than 4.1.", "small")

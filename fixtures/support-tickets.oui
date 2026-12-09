@@ -1,0 +1,28 @@
+root = Stack([header, controls, ticketTable, ticketModal])
+header = CardHeader("Open support tickets", "Live from the helpdesk · search and sort to triage")
+controls = Stack([searchControl, sortControl], "row", "m", "end")
+searchControl = FormControl("Search subjects", Input("search", "e.g. invoice", "text", null, $search))
+sortControl = FormControl("Sort by", Select("sort", [sortPriority, sortAge, sortCustomer], "Sort by", null, $sortField))
+sortPriority = SelectItem("priority", "Priority")
+sortAge = SelectItem("ageHours", "Age")
+sortCustomer = SelectItem("customer", "Customer")
+ticketTable = Table([colId, colSubject, colCustomer, colPriority, colStatus, colAge, colActions])
+colId = Col("ID", sorted.id)
+colSubject = Col("Subject", sorted.subject)
+colCustomer = Col("Customer", sorted.customer)
+colPriority = Col("Priority", @Each(sorted, "t", Tag(t.priorityLabel, null, "sm", t.priority >= 3 ? "danger" : t.priority == 2 ? "warning" : "neutral")))
+colStatus = Col("Status", @Each(sorted, "t", Tag(t.status, null, "sm", t.status == "waiting" ? "info" : "success")))
+colAge = Col("Age (h)", sorted.ageHours, "number")
+colActions = Col("", @Each(sorted, "t", Button("View", Action([@Set($selectedId, t.id), @Set($showTicket, true)]), "secondary", "normal", "small")), "action")
+ticketModal = Modal("Ticket " + $selectedId, $showTicket, [ticketFacts, ticketSummary, ticketButtons], "md")
+ticketFacts = EntityList([{left: "Customer", right: selected.customer}, {left: "Priority", right: selected.priorityLabel}, {left: "Status", right: selected.status}, {left: "Open for", right: selected.ageHours + " h", rightVariant: "number"}])
+ticketSummary = TextContent(selected.subject)
+ticketButtons = Buttons([Button("Draft a reply", @ToAssistant("Draft a reply to ticket " + $selectedId)), Button("Close", @Set($showTicket, false), "secondary")])
+selected = @First(@Filter(tickets.rows, "id", "==", $selectedId))
+sorted = @Sort(filtered, $sortField, "desc")
+filtered = @Filter(tickets.rows, "subject", "contains", $search)
+tickets = Query("list_tickets", {status: "open"}, {rows: []})
+$search = ""
+$sortField = "priority"
+$showTicket = false
+$selectedId = ""

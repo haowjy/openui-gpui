@@ -1,0 +1,13 @@
+{
+  "name": "openui-gpui-library-spec",
+  "private": true,
+  "type": "module",
+  "description": "Regenerates assets/openui-library.json, system-prompt.md and gateway-system-prompt.txt",
+  "dependencies": {
+    "@openuidev/lang-core": "1.3.0",
+    "@openuidev/react-lang": "1.3.0",
+    "@openuidev/react-ui": "0.20.3",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
