@@ -165,6 +165,14 @@ pub struct Call {
     pub func: bool,
 }
 
+impl Call {
+    /// This call with `args` and `named` in place of its own. Copies only the name:
+    /// `Call { args, ..call.clone() }` would copy the old args, the whole subtree, to drop them.
+    pub fn with(&self, args: Vec<Node>, named: Option<Vec<(String, Node)>>) -> Call {
+        Call { name: self.name.clone(), args, named, func: self.func }
+    }
+}
+
 /// A binary operator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {

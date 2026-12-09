@@ -511,11 +511,10 @@ fn substitute(node: &Node, var: &str, value: &Value) -> Node {
         Node::Cond(c, t, e) => Node::Cond(Box::new(sub(c)), Box::new(sub(t)), Box::new(sub(e))),
         Node::List(items) => Node::List(items.iter().map(sub).collect()),
         Node::Map(entries) => Node::Map(entries.iter().map(|(k, v)| (k.clone(), sub(v))).collect()),
-        Node::Call(call) => Node::Call(Call {
-            args: call.args.iter().map(sub).collect(),
-            named: call.named.as_ref().map(|n| n.iter().map(|(k, v)| (k.clone(), sub(v))).collect()),
-            ..call.clone()
-        }),
+        Node::Call(call) => Node::Call(call.with(
+            call.args.iter().map(sub).collect(),
+            call.named.as_ref().map(|n| n.iter().map(|(k, v)| (k.clone(), sub(v))).collect()),
+        )),
         Node::Assign(t, v) => Node::Assign(t.clone(), Box::new(sub(v))),
         other => other.clone(),
     }

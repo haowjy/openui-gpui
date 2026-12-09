@@ -203,10 +203,10 @@ impl<'a> Ctx<'a> {
         let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
         let lib = self.lib;
         let Some(def) = lib.call(&call.name) else {
-            return Node::Call(Call { args, ..call.clone() });
+            return Node::Call(call.with(args, call.named.clone()));
         };
         if def.lazy {
-            return Node::Call(Call { args, ..call.clone() });
+            return Node::Call(call.with(args, call.named.clone()));
         }
         let named = if def.builtin {
             Some(def.params.iter().zip(&args).map(|(p, a)| (p.name.clone(), a.clone())).collect())
@@ -214,7 +214,7 @@ impl<'a> Ctx<'a> {
             self.call_args(&call.name, &args, def.kind)
         };
         match named {
-            Some(named) => Node::Call(Call { args, named: Some(named), ..call.clone() }),
+            Some(named) => Node::Call(call.with(args, Some(named))),
             // An invalid action is an empty plan.
             None if def.kind == Kind::Action => {
                 Node::Call(Call { name: "Action".into(), args: vec![Node::List(Vec::new())], named: None, func: false })
@@ -237,7 +237,7 @@ impl<'a> Ctx<'a> {
         inner.insert(var);
         let args =
             call.args.iter().enumerate().map(|(i, a)| if i == 1 { a.clone() } else { self.expr(a, &inner) }).collect();
-        Some(Node::Call(Call { args, ..call.clone() }))
+        Some(Node::Call(call.with(args, call.named.clone())))
     }
 
     /// A node for the runtime: references resolved, library components' args named.
@@ -276,11 +276,11 @@ impl<'a> Ctx<'a> {
                 let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
                 if let Some(def) = self.lib.component(&call.name) {
                     let named = def.params.iter().zip(&args).map(|(p, a)| (p.name.clone(), a.clone())).collect();
-                    return Node::Call(Call { args, named: Some(named), ..call.clone() });
+                    return Node::Call(call.with(args, Some(named)));
                 }
                 let available = self.lib.components.keys().cloned().collect();
                 self.report.push(&call.name, "", Issue::UnknownComponent { available });
-                Node::Call(Call { args, ..call.clone() })
+                Node::Call(call.with(args, call.named.clone()))
             }
             Node::List(items) => Node::List(items.iter().map(|i| self.expr(i, scoped)).collect()),
             Node::Map(entries) => Node::Map(entries.iter().map(|(k, v)| (k.clone(), self.expr(v, scoped))).collect()),
