@@ -371,8 +371,10 @@ impl<'a> Ctx<'a> {
         for (param, arg) in def.params.iter().zip(&call.args) {
             let value = self.value(arg);
             // Checked before it moves into `props`: a copy here would copy the whole subtree.
-            let checked =
-                param.schema.as_ref().map(|s| check(&value, s, name, &format!("/{}", param.name), lib, &mut self.report));
+            let checked = param
+                .schema
+                .as_ref()
+                .map(|s| check(&value, s, name, &format!("/{}", param.name), lib, &mut self.report));
             props.insert(param.name.clone(), value);
             let Some(checked) = checked else { continue };
             match checked {

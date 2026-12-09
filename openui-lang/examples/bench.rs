@@ -22,7 +22,8 @@ const TIMED: usize = 7;
 fn main() {
     let lib = Arc::new(Library::from_text(LIBRARY).expect("library JSON"));
     let names: Vec<String> = std::env::args().skip(1).collect();
-    let names: Vec<&str> = if names.is_empty() { FIXTURES.to_vec() } else { names.iter().map(String::as_str).collect() };
+    let names: Vec<&str> =
+        if names.is_empty() { FIXTURES.to_vec() } else { names.iter().map(String::as_str).collect() };
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../fixtures");
     println!("{:<16} {:>9} {:>9} {:>9}", "fixture", "push ms", "tree ms", "total ms");
     for name in names {

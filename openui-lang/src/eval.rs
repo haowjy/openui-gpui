@@ -366,7 +366,13 @@ impl<'a> Eval<'a> {
             props.insert(key.clone(), v);
         }
         // Field by field: `..el.clone()` would copy the old props (the whole subtree) to drop them.
-        Element { name: el.name.clone(), props, statement: el.statement.clone(), partial: el.partial, dynamic: el.dynamic }
+        Element {
+            name: el.name.clone(),
+            props,
+            statement: el.statement.clone(),
+            partial: el.partial,
+            dynamic: el.dynamic,
+        }
     }
 
     fn prop(&self, value: &Value, bindable: bool) -> Value {
