@@ -104,7 +104,8 @@ gpui_platform::application().with_assets(openui_gpui::Assets).run(|cx: &mut App|
 let view = cx.new(|cx| OpenUiView::new(cx).with_tools(MyTools));
 cx.subscribe(&view, |_, event: &ActionEvent, _| {
     // event.kind: "continue_conversation", "open_url", or a library action's name;
-    // event.message, event.params, event.form_state carry the rest.
+    // event.message, event.params, event.form_state carry the rest. What was typed into a
+    // password Input is left out of continue_conversation and open_url events.
 })
 .detach();
 view.update(cx, |view, cx| view.push_chunk(chunk, cx)); // as each chunk arrives

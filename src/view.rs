@@ -197,7 +197,9 @@ impl OpenUiView {
         for effect in effects {
             match effect {
                 Effect::Redraw => redraw = true,
-                Effect::Event(event) => cx.emit(event),
+                Effect::Event(event) => {
+                    cx.emit(crate::components::forms::without_passwords(event, self.drawn.tree.as_ref(), &self.runtime))
+                }
                 Effect::Fetch { id, tool, args, .. } => self.fetch(id, &tool, &args, cx),
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }

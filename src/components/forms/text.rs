@@ -5,6 +5,7 @@ use gpui::{
     Subscription, Window, prelude::FluentBuilder as _,
 };
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use openui_lang::runtime::{Event, Runtime};
 use openui_lang::{Element, Value, js};
 
 use super::{Field, current_value};
@@ -159,8 +160,12 @@ fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape,
     })
 }
 
+fn is_password(el: &Element) -> bool {
+    el.name == "Input" && Props::of(el).str("type") == Some("password")
+}
+
 fn input(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let password = Props::of(el).str("type") == Some("password");
+    let password = is_password(el);
     let input = text_field::<InputState>(el, "Input", password, rcx);
     Input::new(&input).when(password, |i| i.mask_toggle()).into_any_element()
 }
@@ -170,4 +175,105 @@ fn text_area(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| (r as usize).min(MAX_ROWS));
     let area = text_field::<TextareaState>(el, "TextArea", rows, rcx);
     Textarea::new(&area).w_full().into_any_element()
+}
+
+/// `event` with what the person typed into password inputs taken out, when it is one the host
+/// sends to the assistant (`continue_conversation`) or the browser (`open_url`). Upstream
+/// (`@openuidev/react-lang`) sends the whole form, password included. A library action keeps
+/// it: the host's handler (a sign-in) may need it, and doesn't forward it to the model.
+pub(crate) fn without_passwords(mut event: Event, tree: Option<&Element>, runtime: &Runtime) -> Event {
+    if !matches!(event.kind.as_str(), "continue_conversation" | "open_url") {
+        return event;
+    }
+    let Some(tree) = tree else { return event };
+    let mut secrets = Secrets::default();
+    secrets.find(&Value::Element(Box::new(tree.clone())), None, runtime);
+    if secrets.fields.is_empty() && secrets.states.is_empty() {
+        return event;
+    }
+    if let Value::Map(state) = &mut event.form_state {
+        for (form, name) in &secrets.fields {
+            match form {
+                Some(f) => {
+                    if let Some(Value::Map(fields)) = state.get_mut(f) {
+                        fields.shift_remove(name);
+                    }
+                }
+                None => {
+                    state.shift_remove(name);
+                }
+            }
+        }
+        for name in &secrets.states {
+            state.shift_remove(name);
+        }
+    }
+    // Copies of a password elsewhere (another `$state` an action set to it, a `@ToAssistant`
+    // context that reads it) go by value.
+    scrub(&mut event.form_state, &secrets.values);
+    if let Some(context) = event.params.get_mut("context") {
+        if secrets.values.contains(context) {
+            event.params.shift_remove("context");
+        } else {
+            scrub(context, &secrets.values);
+        }
+    }
+    event
+}
+
+/// The password inputs on the page: where each stores its value, and the values themselves.
+#[derive(Default)]
+struct Secrets {
+    /// (form, name) of an unbound one.
+    fields: Vec<(Option<String>, String)>,
+    /// The `$binding` of a bound one.
+    states: Vec<String>,
+    /// Their non-empty values.
+    values: Vec<Value>,
+}
+
+impl Secrets {
+    fn find(&mut self, value: &Value, form: Option<&str>, runtime: &Runtime) {
+        match value {
+            Value::Element(el) => {
+                let props = Props::of(el);
+                if is_password(el) {
+                    let stored = match props.binding("value") {
+                        Some(var) => {
+                            self.states.push(var.to_string());
+                            runtime.store().get(var).cloned()
+                        }
+                        None => props.text("name").map(|name| {
+                            self.fields.push((form.map(str::to_string), name.to_string()));
+                            runtime.field(form, &name)
+                        }),
+                    };
+                    self.values.extend(stored.filter(|v| !v.is_null() && *v != Value::Str(String::new())));
+                }
+                let name = (el.name == "Form").then(|| props.text("name")).flatten();
+                let form = name.as_deref().or(form);
+                for v in el.props.values() {
+                    self.find(v, form, runtime);
+                }
+            }
+            Value::List(items) => items.iter().for_each(|v| self.find(v, form, runtime)),
+            Value::Map(m) => m.values().for_each(|v| self.find(v, form, runtime)),
+            _ => {}
+        }
+    }
+}
+
+/// `value` without the entries and items equal to one of `secrets`.
+fn scrub(value: &mut Value, secrets: &[Value]) {
+    match value {
+        Value::List(items) => {
+            items.retain(|v| !secrets.contains(v));
+            items.iter_mut().for_each(|v| scrub(v, secrets));
+        }
+        Value::Map(m) => {
+            m.retain(|_, v| !secrets.contains(v));
+            m.values_mut().for_each(|v| scrub(v, secrets));
+        }
+        _ => {}
+    }
 }
