@@ -58,6 +58,7 @@ const SUGGESTIONS: [&str; 4] = [
 struct Chat {
     /// `None`: no key or endpoint configured; the window shows the setup instead.
     endpoint: Option<Endpoint>,
+    tools: common::MockTools,
     input: Entity<TextareaState>,
     turns: Vec<Turn>,
     /// Reads the streaming reply; dropping it stops the reply.
@@ -116,6 +117,7 @@ impl Chat {
         }
         Chat {
             endpoint,
+            tools: common::all_tools(),
             input,
             turns: Vec::new(),
             reading: None,
@@ -157,7 +159,8 @@ impl Chat {
         }
         history.push((Role::User, sent.clone()));
 
-        let view = cx.new(OpenUiView::new);
+        let tools = self.tools.clone();
+        let view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
         let events = cx.subscribe(&view, |chat, _, event: &ActionEvent, cx| chat.on_action(event, cx));
         self.turns.push(Turn {
             asked: asked.into(),

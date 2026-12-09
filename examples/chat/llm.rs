@@ -17,6 +17,25 @@ pub const GATEWAY_MODEL: &str = "google/gemini-3.6-flash-free";
 const OPENAI_URL: &str = "https://api.openai.com/v1";
 const OPENAI_MODEL: &str = "gpt-5-mini";
 
+/// Built-in data tools installed on every chat view (`examples/common::all_tools`, loaded from
+/// `fixtures/*.tools.json`). Appended to both `SYSTEM_PROMPT` and `GATEWAY_SYSTEM_PROMPT`.
+const TOOLS_PROMPT: &str = "\
+## Available Data Tools
+
+Use `Query(\"tool_name\", {}, {defaults})` when the user asks about any of the data below. \
+The defaults render while streaming and the tool fills in live data once the reply finishes. \
+Derive KPIs and filtered/sorted views with `@Count`, `@Filter`, `@Sort`, `@Sum`, `@Each` and \
+array plucking (e.g. `runs.rows.agent`). Use `Query` only for these tools; for any other topic, \
+write the data inline.
+
+- `list_runs()` -> `{ rows: [{ id: string, agent: string, status: \"running\" | \"passed\" | \"failed\", tokens: number, minutes: number, started: string }] }` — recent coding-agent runs
+- `token_usage()` -> `{ rows: [{ hour: string, input: number, output: number }] }` — hourly input and output tokens
+- `get_service_stats()` -> `{ open: number, openDelta: string, p95: string, errorRate: string, deploys: number }` — current service health metrics
+- `list_tickets()` -> `{ rows: [{ id: string, subject: string, customer: string, priority: number, priorityLabel: string, status: \"open\" | \"waiting\", ageHours: number }] }` — open and waiting support tickets
+- `get_daily_traffic()` -> `{ rows: [{ day: string, views: number, visitors: number }] }` — daily page views and visitors
+- `get_traffic_sources()` -> `{ rows: [{ source: string, visits: number }] }` — visits by acquisition channel
+- `get_top_pages()` -> `{ rows: [{ path: string, views: number }] }` — most viewed pages";
+
 /// Where replies come from, read from the environment.
 #[derive(Clone)]
 pub struct Endpoint {
@@ -68,11 +87,12 @@ impl Endpoint {
         rest.split('/').next().unwrap_or(rest)
     }
 
-    fn system_prompt(&self) -> &'static str {
-        match self.prompt {
+    fn system_prompt(&self) -> String {
+        let base = match self.prompt {
             Prompt::Full => openui_gpui::SYSTEM_PROMPT,
             Prompt::Gateway => openui_gpui::GATEWAY_SYSTEM_PROMPT,
-        }
+        };
+        format!("{base}\n\n{TOOLS_PROMPT}")
     }
 }
 

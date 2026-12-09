@@ -55,22 +55,33 @@ pub fn fixture(name_or_path: &str) -> Fixture {
 
 fn load(path: &Path) -> Fixture {
     let source = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let tools_path = path.with_extension("tools.json");
-    let answers = match std::fs::read_to_string(&tools_path) {
-        Ok(text) => {
-            let json: serde_json::Value =
-                serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", tools_path.display()));
-            json.as_object()
-                .map(|o| o.iter().map(|(k, v)| (k.clone(), Value::from_json(v))).collect())
-                .unwrap_or_default()
-        }
-        Err(_) => BTreeMap::new(),
-    };
+    let answers = load_tools(&path.with_extension("tools.json"));
     Fixture {
         name: path.file_stem().unwrap().to_string_lossy().into_owned(),
         source,
         tools: MockTools { answers, latency: Duration::ZERO },
     }
+}
+
+fn load_tools(path: &Path) -> BTreeMap<String, Value> {
+    let Ok(text) = std::fs::read_to_string(path) else { return BTreeMap::new() };
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    json.as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), Value::from_json(v))).collect()).unwrap_or_default()
+}
+
+/// Every `fixtures/*.tools.json` merged into one mock tool set, for examples not tied to one fixture.
+pub fn all_tools() -> MockTools {
+    let mut paths: Vec<PathBuf> = std::fs::read_dir(fixtures_dir())
+        .expect("fixtures/ exists")
+        .map(|e| e.expect("readable fixtures/").path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(".tools.json")))
+        .collect();
+    paths.sort();
+    let mut answers = BTreeMap::new();
+    for path in &paths {
+        answers.extend(load_tools(path));
+    }
+    MockTools { answers, latency: Duration::ZERO }
 }
 
 /// Answers each tool with a canned result after `latency`.
