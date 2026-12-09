@@ -6,7 +6,6 @@ use openui_gpui_lang::library::Library;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
 use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
-use serde_json::json;
 
 const PROGRAM: &str = r#"root = Stack([Metric("Failed", @Count(@Filter(runs.rows, "state", "==", "failed"))), Input("q", "Filter", $q)])
 $q = "all"
@@ -86,7 +85,9 @@ fn a_stale_answer_is_dropped_and_refresh_is_floored() {
 
 #[test]
 fn finished_statement_schema_problems_appear_while_streaming() {
-    let spec = json!({
+    // Raw JSON string (not `serde_json::json!`) so property order is preserved even when
+    // `openui-gpui-lang` is tested standalone without `serde_json/preserve_order`.
+    let spec = r##"{
         "id": "partial-report", "version": "1.0.0", "root": "Stack",
         "schema": {
             "properties": {
@@ -126,8 +127,8 @@ fn finished_statement_schema_problems_appear_while_streaming() {
             "Tag": {"signature": "Tag(text: string, color?: string)", "description": "A tag"},
             "Chart": {"signature": "Chart(config: object)", "description": "A chart"}
         }
-    });
-    let lib = Library::from_text(&spec.to_string()).unwrap();
+    }"##;
+    let lib = Library::from_text(spec).unwrap();
 
     // 1. Enum and required-key problems in finished statements appear immediately even while a
     //    later statement ends mid-string; the open statement's own enum stays held.
