@@ -61,10 +61,15 @@ struct Chat {
     tools: common::MockTools,
     input: Entity<TextareaState>,
     turns: Vec<Turn>,
-    /// Reads the streaming reply; dropping it stops the reply.
-    reading: Option<Task<()>>,
+    /// Reads the streaming reply for `turn`; dropping it stops the reply.
+    reading: Option<Reading>,
     scroll: ScrollHandle,
     _input_events: Subscription,
+}
+
+struct Reading {
+    turn: usize,
+    _task: Task<()>,
 }
 
 /// One request and the page that answers it.
@@ -147,22 +152,12 @@ impl Chat {
         }
     }
 
-    /// Sends a new user turn (`sent` to the model, `asked` on screen) and streams the reply.
-    fn send(&mut self, asked: String, sent: String, cx: &mut Context<Self>) {
-        let Some(endpoint) = self.endpoint.clone() else { return };
-        self.stop(cx);
-        // The conversation so far: finished turns only, so a failed request isn't repeated.
-        let mut history: Vec<(Role, String)> = Vec::new();
-        for turn in self.turns.iter().filter(|t| matches!(t.state, TurnState::Done { .. })) {
-            history.push((Role::User, turn.sent.clone()));
-            history.push((Role::Assistant, turn.reply.clone()));
-        }
-        history.push((Role::User, sent.clone()));
-
+    /// A fresh streaming turn for `asked` / `sent` with the chat's tools and action handler wired.
+    fn new_turn(&self, asked: String, sent: String, cx: &mut Context<Self>) -> Turn {
         let tools = self.tools.clone();
         let view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
         let events = cx.subscribe(&view, |chat, _, event: &ActionEvent, cx| chat.on_action(event, cx));
-        self.turns.push(Turn {
+        Turn {
             asked: asked.into(),
             sent,
             reply: String::new(),
@@ -171,11 +166,34 @@ impl Chat {
             state: TurnState::Streaming,
             view,
             _events: events,
-        });
+        }
+    }
+
+    /// Sends a new user turn (`sent` to the model, `asked` on screen) and streams the reply.
+    fn send(&mut self, asked: String, sent: String, cx: &mut Context<Self>) {
+        if self.endpoint.is_none() {
+            return;
+        }
+        self.stop(cx);
+        let ix = self.turns.len();
+        self.turns.push(self.new_turn(asked, sent, cx));
         self.scroll.scroll_to_bottom();
+        self.stream_turn(ix, cx);
+    }
+
+    /// Streams the model's reply into `self.turns[ix]`, sending finished turns before `ix` as history.
+    fn stream_turn(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let Some(endpoint) = self.endpoint.clone() else { return };
+        // The conversation before this turn: finished turns only, so a failed request isn't repeated.
+        let mut history: Vec<(Role, String)> = Vec::new();
+        for turn in self.turns[..ix].iter().filter(|t| matches!(t.state, TurnState::Done { .. })) {
+            history.push((Role::User, turn.sent.clone()));
+            history.push((Role::Assistant, turn.reply.clone()));
+        }
+        history.push((Role::User, self.turns[ix].sent.clone()));
 
         let mut deltas = llm::stream_reply(&endpoint, history);
-        self.reading = Some(cx.spawn(async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             loop {
                 // Wake every second as well, so the quiet time under the reply counts up.
                 let tick = cx.background_executor().timer(Duration::from_secs(1));
@@ -184,7 +202,7 @@ impl Chat {
                     Either::Left((None, _)) => break,
                     Either::Right(_) => {
                         let quiet = |chat: &mut Chat, cx: &mut Context<Chat>| {
-                            if chat.turns.last().is_some_and(|t| t.last_text.elapsed() >= QUIET) {
+                            if chat.turns.get(ix).is_some_and(|t| t.last_text.elapsed() >= QUIET) {
                                 cx.notify();
                             }
                         };
@@ -195,21 +213,24 @@ impl Chat {
                     }
                 };
                 let ended = !matches!(delta, Delta::Text(_));
-                let alive = this.update(cx, |chat, cx| chat.receive(delta, cx)).is_ok();
+                let alive = this.update(cx, |chat, cx| chat.receive(ix, delta, cx)).is_ok();
                 if ended || !alive {
                     return;
                 }
             }
             // The worker exited without sending Done or Failed (e.g. panicked): clear Streaming.
-            this.update(cx, |chat, cx| chat.receive(Delta::Failed("The reply ended unexpectedly.".into()), cx)).ok();
-        }));
+            this.update(cx, |chat, cx| chat.receive(ix, Delta::Failed("The reply ended unexpectedly.".into()), cx))
+                .ok();
+        });
+        self.reading = Some(Reading { turn: ix, _task: task });
         cx.notify();
     }
 
-    fn receive(&mut self, delta: Delta, cx: &mut Context<Self>) {
-        // Follow the reply down while the person is at the bottom; leave them where they scrolled.
-        let following = self.scroll.offset().y <= -self.scroll.max_offset().y + px(48.);
-        let Some(turn) = self.turns.last_mut() else { return };
+    fn receive(&mut self, ix: usize, delta: Delta, cx: &mut Context<Self>) {
+        // Follow the reply down while the person is at the bottom of the latest turn.
+        let at_end = ix + 1 == self.turns.len();
+        let following = at_end && self.scroll.offset().y <= -self.scroll.max_offset().y + px(48.);
+        let Some(turn) = self.turns.get_mut(ix) else { return };
         match delta {
             Delta::Text(text) => {
                 turn.reply.push_str(&text);
@@ -220,12 +241,12 @@ impl Chat {
         }
         // Only a reply whose shape is still open can turn out to edit the previous page.
         let base = match turn.shape {
-            Shape::Unknown => self.turns.iter().rev().skip(1).find_map(Turn::page_source),
+            Shape::Unknown => self.turns[..ix].iter().rev().find_map(Turn::page_source),
             _ => None,
         };
-        let turn = self.turns.last_mut().expect("checked above");
+        let turn = &mut self.turns[ix];
         turn.show(base, cx);
-        if !matches!(turn.state, TurnState::Streaming) {
+        if !matches!(turn.state, TurnState::Streaming) && self.reading.as_ref().is_some_and(|r| r.turn == ix) {
             self.reading = None;
         }
         if following {
@@ -236,10 +257,8 @@ impl Chat {
 
     /// Stops the reply that is streaming, keeping what arrived.
     fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.reading.take().is_none() {
-            return;
-        }
-        if let Some(turn) = self.turns.last_mut() {
+        let Some(reading) = self.reading.take() else { return };
+        if let Some(turn) = self.turns.get_mut(reading.turn) {
             turn.state = TurnState::Stopped;
             turn.show(None, cx);
         }
@@ -267,12 +286,18 @@ impl Chat {
         }
     }
 
-    /// Sends a failed turn's request again, in its place.
+    /// Sends a failed, stopped or length-cut turn's request again, keeping its place in the chat.
     fn retry(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if ix < self.turns.len() && matches!(self.turns[ix].state, TurnState::Failed(_)) {
-            let turn = self.turns.remove(ix);
-            self.send(turn.asked.to_string(), turn.sent, cx);
+        let Some(turn) = self.turns.get(ix) else { return };
+        if self.endpoint.is_none()
+            || !matches!(turn.state, TurnState::Failed(_) | TurnState::Stopped | TurnState::Done { cut_off: true })
+        {
+            return;
         }
+        let (asked, sent) = (turn.asked.to_string(), turn.sent.clone());
+        self.stop(cx);
+        self.turns[ix] = self.new_turn(asked, sent, cx);
+        self.stream_turn(ix, cx);
     }
 
     fn new_chat(&mut self, cx: &mut Context<Self>) {
@@ -508,26 +533,23 @@ impl Turn {
                 };
                 h_flex().gap_2().child(Spinner::new().small()).child(text).into_any_element()
             }
-            TurnState::Failed(message) => h_flex()
-                .gap_3()
-                .child(notice(IconName::CircleAlert, cx.theme().danger, message.clone(), cx))
-                .child(
-                    Button::new(("retry", ix))
-                        .label("Retry")
-                        .icon(IconName::RefreshCw)
-                        .xsmall()
-                        .outline()
-                        .on_click(cx.listener(move |chat, _, _, cx| chat.retry(ix, cx))),
-                )
-                .into_any_element(),
-            TurnState::Stopped => div().child("Stopped").into_any_element(),
-            TurnState::Done { cut_off: true } => notice(
+            TurnState::Failed(message) => {
+                retry_notice(ix, IconName::CircleAlert, cx.theme().danger, message.clone(), cx)
+            }
+            TurnState::Stopped => retry_notice(
+                ix,
+                IconName::TriangleAlert,
+                cx.theme().warning,
+                "Stopped before the reply finished.".into(),
+                cx,
+            ),
+            TurnState::Done { cut_off: true } => retry_notice(
+                ix,
                 IconName::TriangleAlert,
                 cx.theme().warning,
                 "The reply hit the model's length limit and is cut off.".into(),
                 cx,
-            )
-            .into_any_element(),
+            ),
             TurnState::Done { cut_off: false } => {
                 let problems = self.view.read(cx).problems();
                 if problems.is_empty() {
@@ -581,6 +603,28 @@ impl Turn {
             .child(div().text_xs().text_color(theme.muted_foreground).child(status))
             .into_any_element()
     }
+}
+
+/// A status line with a Retry button for turns that failed, were stopped or hit the length limit.
+fn retry_notice(
+    ix: usize,
+    icon: IconName,
+    color: gpui::Hsla,
+    text: SharedString,
+    cx: &mut Context<Chat>,
+) -> gpui::AnyElement {
+    h_flex()
+        .gap_3()
+        .child(notice(icon, color, text, cx))
+        .child(
+            Button::new(("retry", ix))
+                .label("Retry")
+                .icon(IconName::RefreshCw)
+                .xsmall()
+                .outline()
+                .on_click(cx.listener(move |chat, _, _, cx| chat.retry(ix, cx))),
+        )
+        .into_any_element()
 }
 
 /// A status line under a page: a coloured icon says how serious, the text stays readable.
