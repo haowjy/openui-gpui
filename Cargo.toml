@@ -8,7 +8,7 @@ repository = "https://github.com/haowjy/openui-gpui"
 readme = "README.md"
 keywords = ["openui", "gpui", "generative-ui", "llm", "streaming"]
 categories = ["gui"]
-include = ["src/**", "assets/**", "fixtures/**", "examples/**", "tests/**", "README.md", "LICENSE"]
+include = ["src/**", "assets/**", "fixtures/**", "examples/**", "tests/**", "/README.md", "/LICENSE"]
 
 [dependencies]
 openui-gpui-lang = { path = "openui-gpui-lang", version = "0.1.0" }
