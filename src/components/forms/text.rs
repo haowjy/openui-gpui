@@ -14,45 +14,67 @@ pub(super) fn register(registry: &mut Registry) {
     registry.register("Input", input).register("TextArea", text_area);
 }
 
-/// The gpui-component state behind an `Input` or a `TextArea`. Both share the same editing
-/// engine and methods, under two types.
-#[derive(Clone)]
-enum Widget {
-    Line(Entity<InputState>),
-    Area(Entity<TextareaState>),
+/// The gpui-component state behind a text control: `InputState` or `TextareaState`, the same
+/// editing engine under two types.
+trait Widget: EventEmitter<InputEvent> + Sized + 'static {
+    /// What streams in after the placeholder and reshapes the widget: `Input`'s `type`
+    /// (password or not), `TextArea`'s `rows`.
+    type Shape: Copy + PartialEq + 'static;
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self;
+    fn value(&self) -> SharedString;
+    fn set_value(&mut self, value: SharedString, window: &mut Window, cx: &mut Context<Self>);
+    fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>);
+    fn reshape(&mut self, shape: Self::Shape, window: &mut Window, cx: &mut Context<Self>);
 }
 
-/// Runs `$body` with `$w` bound to whichever entity `$widget` holds.
-macro_rules! each {
-    ($widget:expr, $w:ident => $body:expr) => {
-        match $widget {
-            Widget::Line($w) => $body,
-            Widget::Area($w) => $body,
-        }
-    };
-}
-
-impl Widget {
-    fn new(area: bool, window: &mut Window, cx: &mut App) -> Widget {
-        if area {
-            Widget::Area(cx.new(|cx| TextareaState::new(window, cx)))
-        } else {
-            Widget::Line(cx.new(|cx| InputState::new(window, cx)))
-        }
+impl Widget for InputState {
+    /// Masked as a password.
+    type Shape = bool;
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        InputState::new(window, cx)
     }
-
-    fn is_area(&self) -> bool {
-        matches!(self, Widget::Area(_))
+    fn value(&self) -> SharedString {
+        self.value()
     }
-
-    fn value(&self, cx: &App) -> SharedString {
-        each!(self, w => w.read(cx).value())
+    fn set_value(&mut self, value: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_value(value, window, cx);
+    }
+    fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_placeholder(placeholder, window, cx);
+    }
+    fn reshape(&mut self, password: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_masked(password, window, cx);
     }
 }
 
-/// The view state of one text control: the widget, and the field it reports to.
-struct TextField {
-    widget: Widget,
+/// The most lines a `TextArea` grows to before it scrolls.
+const MAX_ROWS: usize = 12;
+
+impl Widget for TextareaState {
+    /// Rows shown before it grows.
+    type Shape = usize;
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        TextareaState::new(window, cx)
+    }
+    fn value(&self) -> SharedString {
+        self.value()
+    }
+    fn set_value(&mut self, value: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_value(value, window, cx);
+    }
+    fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_placeholder(placeholder, window, cx);
+    }
+    fn reshape(&mut self, rows: usize, _: &mut Window, cx: &mut Context<Self>) {
+        self.set_auto_grow(rows, MAX_ROWS, cx);
+    }
+}
+
+/// The view state of one text control: the widget, and the field it reports to. Keyed state is
+/// per type, so an inline ternary that swaps an `Input` for a `TextArea` under one key gets a
+/// fresh `TextField` of the other type, filled from the runtime.
+struct TextField<W: Widget> {
+    widget: Entity<W>,
     /// Re-read on every render: the props it comes from can still be streaming.
     field: Option<Field>,
     /// The runtime's value when the widget last matched it. When the runtime moves away from
@@ -60,15 +82,14 @@ struct TextField {
     /// the widget follows; while the person types, the two move together.
     synced: SharedString,
     placeholder: SharedString,
-    /// The `type` (Input) or `rows` (TextArea) last applied: they stream in after the
-    /// placeholder, so the widget is reshaped when they arrive.
-    shape: Option<usize>,
+    shape: Option<W::Shape>,
     _events: Subscription,
 }
 
-impl TextField {
-    fn new(widget: Widget, cx: &mut Context<Self>) -> TextField {
-        let events = each!(&widget, w => subscribe(w, cx));
+impl<W: Widget> TextField<W> {
+    fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let widget = cx.new(|cx| W::new(window, cx));
+        let events = cx.subscribe(&widget, |this: &mut Self, _, event: &InputEvent, cx| this.on_event(event, cx));
         TextField {
             widget,
             field: None,
@@ -83,13 +104,13 @@ impl TextField {
         let Some(field) = self.field.clone() else { return };
         match event {
             InputEvent::Change => {
-                let text = self.widget.value(cx);
+                let text = self.widget.read(cx).value();
                 self.synced = text.clone();
                 field.clear_error(cx);
                 field.set(Value::Str(text.to_string()), cx);
             }
             InputEvent::Focus => field.clear_error(cx),
-            InputEvent::Blur => field.check(&Value::Str(self.widget.value(cx).to_string()), cx),
+            InputEvent::Blur => field.check(&Value::Str(self.widget.read(cx).value().to_string()), cx),
             InputEvent::PressEnter { .. } => {}
         }
     }
@@ -100,34 +121,29 @@ impl TextField {
         field: Option<Field>,
         value: SharedString,
         placeholder: SharedString,
+        shape: W::Shape,
         window: &mut Window,
         cx: &mut App,
     ) {
         self.field = field;
         if value != self.synced {
             self.synced = value.clone();
-            if self.widget.value(cx) != value {
-                each!(&self.widget, w => w.update(cx, |w, cx| w.set_value(value, window, cx)));
+            if self.widget.read(cx).value() != value {
+                self.widget.update(cx, |w, cx| w.set_value(value, window, cx));
             }
         }
         if placeholder != self.placeholder {
             self.placeholder = placeholder.clone();
-            each!(&self.widget, w => w.update(cx, |w, cx| w.set_placeholder(placeholder, window, cx)));
+            self.widget.update(cx, |w, cx| w.set_placeholder(placeholder, window, cx));
+        }
+        if self.shape.replace(shape) != Some(shape) {
+            self.widget.update(cx, |w, cx| w.reshape(shape, window, cx));
         }
     }
-
-    /// Records `shape`; true when it changed and the caller must apply it.
-    fn reshape(&mut self, shape: usize) -> bool {
-        self.shape.replace(shape) != Some(shape)
-    }
-}
-
-fn subscribe<T: EventEmitter<InputEvent>>(widget: &Entity<T>, cx: &mut Context<TextField>) -> Subscription {
-    cx.subscribe(widget, |this: &mut TextField, _, event: &InputEvent, cx| this.on_event(event, cx))
 }
 
 /// The widget for a text control, synced with this render.
-fn text_field(el: &Element, component: &'static str, rcx: &mut RenderCx, area: bool) -> (Entity<TextField>, Widget) {
+fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape, rcx: &mut RenderCx) -> Entity<W> {
     let field = Field::of(el, component, rcx);
     let value = match current_value(el, rcx.runtime(), rcx.form()) {
         Value::Null => SharedString::default(),
@@ -135,40 +151,23 @@ fn text_field(el: &Element, component: &'static str, rcx: &mut RenderCx, area: b
         v => js::to_string(&v).into(),
     };
     let placeholder = Props::of(el).text("placeholder").unwrap_or_default();
-    let state = rcx.use_state(|window, cx| TextField::new(Widget::new(area, window, cx), cx));
+    let state = rcx.use_state(TextField::<W>::new);
     let window = &mut *rcx.window;
-    let widget = state.update(rcx.cx, |s, cx| {
-        // An inline ternary can swap an Input for a TextArea under the same key.
-        if s.widget.is_area() != area {
-            *s = TextField::new(Widget::new(area, window, cx), cx);
-        }
-        s.sync(field, value, placeholder, window, cx);
+    state.update(rcx.cx, |s, cx| {
+        s.sync(field, value, placeholder, shape, window, cx);
         s.widget.clone()
-    });
-    (state, widget)
+    })
 }
 
 fn input(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let (state, widget) = text_field(el, "Input", rcx, false);
-    let Widget::Line(input) = widget else { unreachable!("text_field made a line") };
     let password = Props::of(el).str("type") == Some("password");
-    if state.update(rcx.cx, |s, _| s.reshape(password as usize)) {
-        let window = &mut *rcx.window;
-        input.update(rcx.cx, |input, cx| input.set_masked(password, window, cx));
-    }
+    let input = text_field::<InputState>(el, "Input", password, rcx);
     Input::new(&input).when(password, |i| i.mask_toggle()).into_any_element()
 }
 
-/// The most lines a `TextArea` grows to before it scrolls.
-const MAX_ROWS: usize = 12;
-
 fn text_area(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let (state, widget) = text_field(el, "TextArea", rcx, true);
-    let Widget::Area(input) = widget else { unreachable!("text_field made an area") };
     // React's default is 3 rows.
     let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| (r as usize).min(MAX_ROWS));
-    if state.update(rcx.cx, |s, _| s.reshape(rows)) {
-        input.update(rcx.cx, |input, cx| input.set_auto_grow(rows, MAX_ROWS, cx));
-    }
-    Textarea::new(&input).w_full().into_any_element()
+    let area = text_field::<TextareaState>(el, "TextArea", rows, rcx);
+    Textarea::new(&area).w_full().into_any_element()
 }
