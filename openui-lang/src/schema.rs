@@ -197,7 +197,8 @@ fn scalar_type(s: &serde_json::Map<String, J>) -> Option<&'static str> {
 }
 
 fn composite(s: &serde_json::Map<String, J>) -> bool {
-    ["$ref", "anyOf", "oneOf", "allOf"].iter().any(|k| s.contains_key(*k))
+    // One pass over a schema's few keys, rather than four lookups.
+    s.keys().any(|k| matches!(k.as_str(), "$ref" | "anyOf" | "oneOf" | "allOf"))
 }
 
 /// JS `typeof`.
