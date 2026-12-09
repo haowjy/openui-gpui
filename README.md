@@ -3,7 +3,7 @@
 Render [OpenUI Lang](https://github.com/thesysdev/openui) natively in
 [GPUI](https://www.gpui.rs), live, as the model writes it. No webview, no JavaScript.
 
-![A model's OpenUI Lang reply streaming in on the left while the native GPUI page builds on the right: KPI cards, tabs, a table and a stacked bar chart, with the parse time and element count rising in the status bar](docs/demo.gif)
+![A model's OpenUI Lang reply streaming in on the left while the native GPUI page builds on the right: KPI cards, tabs, a table and a stacked bar chart, with the parse time and element count rising in the status bar](https://raw.githubusercontent.com/haowjy/openui-gpui/main/docs/demo.gif)
 
 OpenUI Lang is the compact language a model writes to describe a user interface instead of
 answering in prose: one statement per line, components called by name, references that can
