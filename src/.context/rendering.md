@@ -135,7 +135,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   state on `rcx.loading()`, never on `el.partial` alone: a reply cut off
   mid-statement (a length limit) leaves its elements `partial` after it ends, and what they
   wait for never comes. Once nothing can arrive, show the component's empty state; the host
-  says the reply was cut off (the chat example does, under the turn).
+  says the reply was cut off (the chat example does, under the turn). `el.partial` is true
+  only for elements written in the one statement whose text is still open; an element of a
+  finished statement isn't partial while later statements stream, so a picture or skeleton
+  gated on it settles once its statement ends (gating on the whole text being unfinished made
+  every picture blink back to its placeholder on each chunk that ended mid-statement).
 - **Overlays.** A dialog whose content is OpenUI children (`Modal`, the gallery preview) is drawn
   in the page's own render pass with `data::modal::overlay`, not gpui-component's window dialog
   layer: that layer builds content outside the render pass, where keys, form scope and the

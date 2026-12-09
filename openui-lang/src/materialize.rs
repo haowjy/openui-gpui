@@ -58,6 +58,8 @@ pub struct Ctx<'a> {
     pub syms: &'a IndexMap<&'a str, &'a Node>,
     pub lib: &'a Library,
     pub report: Report,
+    /// The statement whose text needed closing: only elements written in it are partial.
+    open: Option<&'a str>,
     pub unresolved: Vec<String>,
     /// Value statements not reached yet from the entry (orphans, once done).
     pub unreached: IndexSet<String>,
@@ -74,12 +76,18 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    /// `partial`: the text needed closing.
-    pub fn new(syms: &'a IndexMap<&'a str, &'a Node>, lib: &'a Library, partial: bool) -> Ctx<'a> {
+    /// `partial`: the text needed closing; `open`: the statement that did, if it is lowered.
+    pub fn new(
+        syms: &'a IndexMap<&'a str, &'a Node>,
+        lib: &'a Library,
+        partial: bool,
+        open: Option<&'a str>,
+    ) -> Ctx<'a> {
         Ctx {
             syms,
             lib,
             report: Report { errors: Vec::new(), current: None, partial },
+            open,
             unresolved: Vec::new(),
             unreached: IndexSet::new(),
             visiting: HashSet::new(),
@@ -514,7 +522,9 @@ impl<'a> Ctx<'a> {
             name: name.to_string(),
             props,
             statement: None,
-            partial: self.report.partial,
+            // Not `report.partial`: that holds for the whole text, so every finished statement
+            // would read as still being written whenever a chunk ends mid-statement.
+            partial: self.open.is_some() && self.report.current.as_deref() == self.open,
             dynamic,
         }))
     }
