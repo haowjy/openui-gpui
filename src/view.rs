@@ -203,7 +203,11 @@ impl OpenUiView {
             match effect {
                 Effect::Redraw => redraw = true,
                 Effect::Event(event) => cx.emit(self.passwords.strip(event, &self.runtime)),
-                Effect::Fetch { id, tool, args, .. } => self.fetch(id, &tool, &args, cx),
+                // A refresh or `@Run` starts a fetch without a redraw: loading may have changed.
+                Effect::Fetch { id, tool, args, .. } => {
+                    self.fetch(id, &tool, &args, cx);
+                    redraw = true;
+                }
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }
         }
