@@ -19,6 +19,10 @@ A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
 - `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
   Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
   server; never print or log the key.
+- Automated checks run headless: `cargo run -p snapshot`, or a harness on `HeadlessAppContext`.
+  Don't open windows on the developer's desktop (examples, `tests/drive_form.rs`): they take
+  focus from what the person is doing. Run those only on an off-screen display such as Xvfb,
+  or when the person asks.
 - Look at the snapshot PNGs after changing a renderer. Pass `--font "Fira Sans"` where the
   system UI font is variable: the headless text system can't pick bold from a variable font.
 - Remote images (`Image`, `ImageBlock`, `ImageGallery`, `ListItem` URLs) load only when the host
