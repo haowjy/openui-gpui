@@ -59,9 +59,9 @@
 
 ## Benchmarks
 
-<!-- Required when the PR touches how `openui-lang/` parses, lowers or
+<!-- Required when the PR touches how `openui-gpui-lang/` parses, lowers or
      evaluates, or the per-chunk path in `src/view.rs` / `src/render.rs`
-     (AGENTS.md). Run `cargo run -p openui-lang --release --example bench` on
+     (AGENTS.md). Run `cargo run -p openui-gpui-lang --release --example bench` on
      main and on this branch on the same machine. State the machine and
      method once above the table (the bench warms up 5 streams and reports
      the median of 7), and give a range when runs vary. A path that got
@@ -69,7 +69,7 @@
      worth it. Write "None." with why performance is unaffected when nothing
      on such a path changed. -->
 
-<machine · `cargo run -p openui-lang --release --example bench` · median of 7>
+<machine · `cargo run -p openui-gpui-lang --release --example bench` · median of 7>
 
 | Fixture | Before (ms) | After (ms) | Change |
 |---|---:|---:|---:|
@@ -115,7 +115,7 @@
      - Rendered output: replies that render differently now, and which
        fixtures show it.
      - Dependencies: changes to the `gpui-pre` pin, gpui-component, the
-       vendored `openui-lang/`, or the bundled `assets/` (library spec,
+       vendored `openui-gpui-lang/`, or the bundled `assets/` (library spec,
        system prompts). A prompt change changes what models write.
      - Platforms: Linux and macOS behavior, and anything that touches system
        libraries.

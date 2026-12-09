@@ -1,7 +1,7 @@
 # Vendored OpenUI standard library
 
 - `openui-library.json`: `openuiLibrary.toSpec()` — the 82 components of OpenUI's standard
-  library, read by `openui_lang::Library::from_text` (`openui_gpui::standard_library()`).
+  library, read by `openui_gpui_lang::Library::from_text` (`openui_gpui::standard_library()`).
 - `system-prompt.md`: `openuiLibrary.prompt(openuiPromptOptions)` — the system prompt that
   teaches a model this library (`openui_gpui::SYSTEM_PROMPT`).
 - `gateway-system-prompt.txt`: `generateSystemPrompt({ cloud: true, library })` — the same

@@ -17,7 +17,7 @@ mod scatter;
 
 use gpui::{AnyElement, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px, relative, rgb};
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
-use openui_lang::{Value, js};
+use openui_gpui_lang::{Value, js};
 
 use crate::render::{Props, Registry, RenderCx};
 

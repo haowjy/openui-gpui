@@ -16,7 +16,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, rgba,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
-use openui_lang::{Element, Map, Plan, Step, Value};
+use openui_gpui_lang::{Element, Map, Plan, Step, Value};
 
 use self::parts::HEAVY;
 use super::data::media::picture;

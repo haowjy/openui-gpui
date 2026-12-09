@@ -3,7 +3,7 @@
 
 use gpui::{AnyElement, App, IntoElement as _, SharedString};
 use gpui_component::Icon;
-use openui_lang::Element;
+use openui_gpui_lang::Element;
 
 use crate::render::{Props, Registry, RenderCx};
 

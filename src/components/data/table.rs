@@ -14,7 +14,7 @@ use gpui_component::{
     table::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow},
     v_flex,
 };
-use openui_lang::{Element, Value, js};
+use openui_gpui_lang::{Element, Value, js};
 
 use crate::render::{Props, Registry, RenderCx, placeholder};
 

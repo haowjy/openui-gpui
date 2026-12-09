@@ -3,10 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use openui_lang::check::{Profile, check};
-use openui_lang::library::Library;
-use openui_lang::message;
-use openui_lang::stream::Stream;
+use openui_gpui_lang::check::{Profile, check};
+use openui_gpui_lang::library::Library;
+use openui_gpui_lang::message;
+use openui_gpui_lang::stream::Stream;
 
 const CAP: usize = 256 * 1024;
 

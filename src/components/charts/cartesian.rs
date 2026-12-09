@@ -10,7 +10,7 @@ use gpui::{
     px, relative,
 };
 use gpui_component::{h_flex, v_flex};
-use openui_lang::Element;
+use openui_gpui_lang::Element;
 
 use super::{Axis, Frame, Ink, Table, format_value, label_stride, legend, no_data, plot_height, series_color, tooltip};
 use crate::render::{Props, Registry, RenderCx};

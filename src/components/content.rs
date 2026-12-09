@@ -11,7 +11,7 @@ use gpui_component::{
     alert::{Alert, AlertVariant},
     v_flex,
 };
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use super::data::media::picture;
 use super::layout::flex;

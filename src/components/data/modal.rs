@@ -14,7 +14,7 @@ use gpui_component::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use crate::render::{Props, Registry, RenderCx};
 

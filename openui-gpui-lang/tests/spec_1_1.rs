@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use openui_lang::library::Library;
-use openui_lang::parse::{Parsed, parse};
-use openui_lang::runtime::{Effect, Reply, Runtime};
-use openui_lang::value::Value;
+use openui_gpui_lang::library::Library;
+use openui_gpui_lang::parse::{Parsed, parse};
+use openui_gpui_lang::runtime::{Effect, Reply, Runtime};
+use openui_gpui_lang::value::Value;
 use serde_json::json;
 
 fn library() -> Library {

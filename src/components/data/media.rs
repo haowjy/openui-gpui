@@ -11,7 +11,7 @@ use gpui_component::{
     carousel::{Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, CarouselState},
     h_flex, v_flex,
 };
-use openui_lang::{Element, Value};
+use openui_gpui_lang::{Element, Value};
 
 use super::modal::overlay;
 use crate::render::{Props, Registry, RenderCx, placeholder};
