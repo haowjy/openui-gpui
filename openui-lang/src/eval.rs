@@ -132,15 +132,14 @@ impl<'a> Eval<'a> {
     }
 
     fn args(&self, call: &Call) -> Map {
-        let named: Vec<(String, Node)> = match &call.named {
-            Some(n) => n.clone(),
+        match &call.named {
+            Some(named) => named.iter().map(|(k, n)| (k.clone(), self.eval(n, false))).collect(),
             None => self
                 .lib
                 .call(&call.name)
-                .map(|d| d.params.iter().zip(&call.args).map(|(p, a)| (p.name.clone(), a.clone())).collect())
+                .map(|d| d.params.iter().zip(&call.args).map(|(p, a)| (p.name.clone(), self.eval(a, false))).collect())
                 .unwrap_or_default(),
-        };
-        named.into_iter().map(|(k, n)| (k, self.eval(&n, false))).collect()
+        }
     }
 
     fn call(&self, call: &Call, schema: bool) -> Value {
