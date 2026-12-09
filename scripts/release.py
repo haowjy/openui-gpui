@@ -429,6 +429,7 @@ def _parse_pr_changelog(body: str, pr_number: int) -> dict[str, list[str]]:
         if bullet_match:
             section = SECTION_BY_LOWER[bullet_match.group(1).lower()]
             item = bullet_match.group(2).strip()
+            item = item[:1].upper() + item[1:]
             if PLACEHOLDER_RE.match(item):
                 continue
             grouped.setdefault(section, []).append(_with_pr_suffix(item, pr_number))
