@@ -22,7 +22,8 @@ enum Lowered {
 }
 
 pub struct Ctx<'a> {
-    pub syms: &'a IndexMap<String, Node>,
+    /// The statements' expressions, by name.
+    pub syms: &'a IndexMap<&'a str, &'a Node>,
     pub lib: &'a Library,
     pub report: Report,
     pub unresolved: Vec<String>,
@@ -37,7 +38,7 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(syms: &'a IndexMap<String, Node>, lib: &'a Library, partial: bool) -> Ctx<'a> {
+    pub fn new(syms: &'a IndexMap<&'a str, &'a Node>, lib: &'a Library, partial: bool) -> Ctx<'a> {
         Ctx {
             syms,
             lib,

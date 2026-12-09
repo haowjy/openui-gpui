@@ -269,7 +269,7 @@ pub fn build(
             })
             .map(|s| (s.id().to_string(), true))
     };
-    let syms: IndexMap<String, Node> = map.iter().map(|(id, s)| (id.clone(), s.expr().clone())).collect();
+    let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
     let mut ctx = Ctx::new(&syms, lib, incomplete);
     for (id, s) in &map {
         if Some(id) == entry.as_ref().map(|e| &e.0) || !matches!(s, Statement::Value { .. }) {
@@ -281,7 +281,7 @@ pub fn build(
     let mut root = None;
     let mut root_expr = None;
     if let Some((id, _)) = &entry {
-        match ctx.value(&syms[id]) {
+        match ctx.value(syms[id.as_str()]) {
             Value::Element(mut el) => {
                 el.statement = Some(id.clone());
                 root = Some(*el);
@@ -360,13 +360,13 @@ pub fn build(
         None => ctx.report.push(&root_name, "", Issue::NoRoot { reason: NoRoot::Missing }),
         Some((id, fallback)) => {
             let resolves = {
-                let mut node = syms.get(id);
+                let mut node = syms.get(id.as_str()).copied();
                 let mut seen = HashSet::new();
                 while let Some(Node::Ref(n)) = node {
                     if !seen.insert(n.clone()) {
                         break;
                     }
-                    node = syms.get(n);
+                    node = syms.get(n.as_str()).copied();
                 }
                 component_call(node).is_some()
             };
