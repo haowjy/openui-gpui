@@ -168,6 +168,7 @@ impl Stream {
         }
         let n = list.len();
         let mut all = self.done.clone();
+        all.reserve(n);
         let mut pending_ids = HashSet::new();
         for s in list {
             // A statement that needed closing never replaces a completed one.

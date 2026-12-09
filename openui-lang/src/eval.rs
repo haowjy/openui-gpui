@@ -195,7 +195,7 @@ impl<'a> Eval<'a> {
             };
         }
         if let Some(component) = self.lib.component(name) {
-            let mut props = Map::new();
+            let mut props = Map::with_capacity(component.params.len().min(call.args.len()));
             for (param, val) in component.params.iter().zip(&call.args) {
                 let v = match val {
                     Node::State(n) if param.bindable && schema => Value::Bind(n.clone()),
@@ -356,7 +356,7 @@ impl<'a> Eval<'a> {
             return el.clone();
         }
         let component = self.lib.component(&el.name);
-        let mut props = Map::new();
+        let mut props = Map::with_capacity(el.props.len());
         for (key, value) in &el.props {
             let bindable = component.and_then(|c| c.params.iter().find(|p| p.name == *key)).is_some_and(|p| p.bindable);
             let prev =
