@@ -11,16 +11,17 @@
 mod parts;
 
 use gpui::{
-    AnyElement, App, ClickEvent, Div, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
+    AnyElement, App, ClickEvent, Div, InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, Window, canvas, div, linear_color_stop, linear_gradient,
     prelude::FluentBuilder as _, px, rgba,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, h_flex, v_flex};
 use openui_lang::{Element, Map, Plan, Step, Value};
 
-use self::parts::{HEAVY, picture};
+use self::parts::HEAVY;
+use super::data::media::picture;
 use super::icon::icon_of;
-use super::markdown;
+use super::{markdown, status_color};
 use crate::render::{Props, Registry, RenderCx, placeholder};
 
 pub(crate) fn register(registry: &mut Registry) {
@@ -314,14 +315,10 @@ fn card_tag(tag: &Element, on_image: bool, rcx: &RenderCx) -> Option<Div> {
     let props = Props::of(tag);
     let text = props.text("text")?;
     let theme = rcx.cx.theme();
-    let tinted = |c: Hsla| (c.opacity(0.12), c);
-    let (bg, fg) = match props.str("variant") {
+    let (bg, fg) = match status_color(props.str("variant"), rcx.cx) {
         _ if on_image => (rgba(0x00000066).into(), gpui::white()),
-        Some("info") => tinted(theme.info),
-        Some("success") => tinted(theme.success),
-        Some("warning") => tinted(theme.warning),
-        Some("danger") => tinted(theme.danger),
-        _ => (theme.foreground.opacity(0.06), theme.foreground),
+        Some(c) => (c.opacity(0.12), c),
+        None => (theme.foreground.opacity(0.06), theme.foreground),
     };
     let icon = props.element("icon").and_then(|i| icon_of(i, rcx.cx)).map(|i| i.size(px(14.)));
     Some(
@@ -402,7 +399,7 @@ fn context_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut R
         div()
             .absolute()
             .inset_0()
-            .child(picture(Some(src), el.partial, rcx).size_full())
+            .child(picture(Some(src), !(el.partial && rcx.streaming()), None, rcx).size_full())
             .child(div().absolute().inset_0().bg(rgba(0x00000073)))
     });
     let card = v_flex()
@@ -533,7 +530,7 @@ fn visual_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut Re
     let backdrop = div()
         .absolute()
         .inset_0()
-        .child(picture(image, el.partial, rcx).size_full())
+        .child(picture(image, !(el.partial && rcx.streaming()), None, rcx).size_full())
         .child(div().absolute().inset_0().bg(shade));
     let go = click.is_some().then(|| {
         div()

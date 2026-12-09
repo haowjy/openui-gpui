@@ -14,6 +14,7 @@ use gpui_component::{
 };
 use openui_lang::{Element, Value};
 
+use super::data::media::picture;
 use super::layout::flex;
 use super::markdown;
 use crate::render::{Flow, Props, Registry, RenderCx, placeholder};
@@ -193,22 +194,11 @@ fn inline_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn image(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let alt = props.text("alt");
-    // A URL still streaming in would fetch every prefix of itself: wait for the whole of it.
     let ready = !(el.partial && rcx.streaming());
-    let theme = rcx.cx.theme();
     // React frames an Image at 3:2 and fills the frame (`aspectRatio = "3:2"`, `scale = "fill"`).
-    let frame = match props.str("src").filter(|s| !s.is_empty()) {
-        Some(src) => crate::components::data::media::picture(src, ready, alt, rcx),
-        // No URL: the alt text stands in, as when a picture fails to load.
-        None => div()
-            .flex()
-            .items_center()
-            .justify_center()
-            .bg(theme.muted)
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child(alt.unwrap_or_default()),
-    };
-    frame.w_full().aspect_ratio(3. / 2.).rounded(rcx.cx.theme().radius_lg).into_any_element()
+    picture(props.str("src"), ready, props.text("alt"), rcx)
+        .w_full()
+        .aspect_ratio(3. / 2.)
+        .rounded(rcx.cx.theme().radius_lg)
+        .into_any_element()
 }

@@ -2,7 +2,8 @@
 //! `register(&mut Registry)`; [`register_standard`] calls each. See `src/.context/rendering.md`
 //! for how a render function is written.
 
-use gpui::SharedString;
+use gpui::{App, Hsla, SharedString};
+use gpui_component::ActiveTheme as _;
 use gpui_component::text::TextView;
 
 use crate::render::{Registry, RenderCx};
@@ -25,6 +26,19 @@ pub(crate) fn register_standard(registry: &mut Registry) {
     charts::register(registry);
     data::register(registry);
     forms::register(registry);
+}
+
+/// The colour of OpenUI's status variants (`info`, `success`, `warning`, `danger`); `None` for
+/// `neutral` or anything else. Each caller picks its own tint strength and neutral look.
+pub(crate) fn status_color(variant: Option<&str>, cx: &App) -> Option<Hsla> {
+    let theme = cx.theme();
+    match variant? {
+        "info" => Some(theme.info),
+        "success" => Some(theme.success),
+        "warning" => Some(theme.warning),
+        "danger" => Some(theme.danger),
+        _ => None,
+    }
 }
 
 /// Markdown text that fades in as it streams, keyed under the element being rendered.

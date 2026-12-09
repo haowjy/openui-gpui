@@ -11,7 +11,9 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use openui_lang::{Element, Value};
 
+use super::super::data::media::picture;
 use super::super::icon::icon_of;
+use super::super::status_color;
 use crate::render::{Props, Registry, RenderCx, placeholder};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -118,14 +120,10 @@ fn media_row(props: Props, media: Div, text: Div, center: bool) -> AnyElement {
 /// size while the icon's name is still streaming.
 pub(super) fn icon_badge(icon: Option<&Element>, variant: Option<&str>, rcx: &RenderCx) -> Div {
     let theme = rcx.cx.theme();
-    let tinted = |c: Hsla| (c.opacity(0.12), c);
-    let (bg, fg) = match variant {
-        Some("info") => tinted(theme.info),
-        Some("success") => tinted(theme.success),
-        Some("warning") => tinted(theme.warning),
-        Some("danger") => tinted(theme.danger),
-        Some("inverted") => (theme.foreground, theme.background),
-        _ => (theme.foreground.opacity(0.05), theme.foreground),
+    let (bg, fg) = match (variant, status_color(variant, rcx.cx)) {
+        (Some("inverted"), _) => (theme.foreground, theme.background),
+        (_, Some(c)) => (c.opacity(0.12), c),
+        (_, None) => (theme.foreground.opacity(0.05), theme.foreground),
     };
     let glyph = icon.and_then(|i| icon_of(i, rcx.cx)).map(|i| i.size(px(16.)).text_color(fg));
     h_flex().flex_none().size(px(36.)).justify_center().rounded(px(8.)).bg(bg).children(glyph)
@@ -140,19 +138,13 @@ fn icon_text(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     media_row(props, badge, title_block(props, rcx), false)
 }
 
-/// An image that waits for its whole URL (a streaming URL would fetch every prefix of itself),
-/// over a muted backdrop that holds its place.
-pub(super) fn picture(src: Option<&str>, partial: bool, rcx: &RenderCx) -> Div {
-    match src.filter(|s| !s.is_empty()) {
-        Some(src) => crate::components::data::media::picture(src, !(partial && rcx.streaming()), None, rcx),
-        None => div().overflow_hidden().bg(rcx.cx.theme().muted),
-    }
-}
-
 fn image_text(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let size = props.num("imageSize").filter(|n| *n > 0.).map_or(40., |n| n as f32);
-    let thumb = picture(props.str("src"), el.partial, rcx).flex_none().size(px(size)).rounded(px(8.));
+    let thumb = picture(props.str("src"), !(el.partial && rcx.streaming()), None, rcx)
+        .flex_none()
+        .size(px(size))
+        .rounded(px(8.));
     let horizontal = props.str("layout") != Some("vertical");
     let text = title_block(props, rcx).when(horizontal, |t| t.pt(px(2.)));
     media_row(props, thumb, text, true)
@@ -160,7 +152,8 @@ fn image_text(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn image_text_large(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let banner = picture(props.str("src"), el.partial, rcx).w_full().h(px(180.)).rounded(px(8.));
+    let banner =
+        picture(props.str("src"), !(el.partial && rcx.streaming()), None, rcx).w_full().h(px(180.)).rounded(px(8.));
     let muted = rcx.cx.theme().muted_foreground;
     v_flex()
         .w_full()

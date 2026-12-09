@@ -1,7 +1,7 @@
 //! Tags and lists: `Tag`, `TagBlock`, `EntityList`, `ListBlock`/`ListItem`.
 
 use gpui::{
-    AnyElement, App, Div, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    AnyElement, App, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
@@ -9,7 +9,7 @@ use openui_lang::{Element, Value};
 
 use super::media::picture;
 use crate::components::icon::icon_of;
-use crate::components::markdown;
+use crate::components::{markdown, status_color};
 use crate::render::{Props, Registry, RenderCx, placeholder};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -31,14 +31,7 @@ fn pill(
     cx: &App,
 ) -> Div {
     let theme = cx.theme();
-    let tint = |c: Hsla| (c.opacity(0.14), c);
-    let (bg, fg) = match variant {
-        Some("info") => tint(theme.info),
-        Some("success") => tint(theme.success),
-        Some("warning") => tint(theme.warning),
-        Some("danger") => tint(theme.danger),
-        _ => (theme.muted, theme.foreground),
-    };
+    let (bg, fg) = status_color(variant, cx).map_or((theme.muted, theme.foreground), |c| (c.opacity(0.14), c));
     h_flex()
         .flex_none()
         .max_w_full()
@@ -210,7 +203,7 @@ fn list_item(el: &Element, index: usize, last: bool, style: ListStyle, rcx: &mut
         (false, true) => 20.,
     };
     let image = props.get("image").and_then(|v| match v {
-        Value::Map(m) => Props(m).str("src").filter(|s| !s.is_empty()).map(str::to_string),
+        Value::Map(m) => Props(m).str("src").filter(|s| !s.is_empty()),
         _ => None,
     });
     let group = rcx.group("item");
@@ -228,7 +221,8 @@ fn list_item(el: &Element, index: usize, last: bool, style: ListStyle, rcx: &mut
         .text_xs()
         .when(action.is_some(), |d| d.group_hover(group.clone(), |s| s.bg(accent)))
         .map(|d| match (style.image, image) {
-            (true, Some(src)) => d.child(picture(&src, !(el.partial && rcx.streaming()), None, rcx).size_full()),
+            (true, Some(src)) => d.child(picture(Some(src), !(el.partial && rcx.streaming()), None, rcx).size_full()),
+            // No frame: it would cover the indicator's hover tint.
             (true, None) => d,
             (false, _) => d.child((index + 1).to_string()),
         });

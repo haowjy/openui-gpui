@@ -21,17 +21,20 @@ pub(super) fn register(registry: &mut Registry) {
 }
 
 /// An image filling its box, with a pulsing placeholder while it loads and `alt` (or nothing)
-/// if it can't. `ready` is false while the URL may still be streaming in: every prefix of it
-/// would be fetched otherwise.
-pub(crate) fn picture(src: &str, ready: bool, alt: Option<SharedString>, rcx: &RenderCx) -> Div {
+/// if it can't or there is no `src`. `ready` is false while the URL may still be streaming in:
+/// every prefix of it would be fetched otherwise.
+pub(crate) fn picture(src: Option<&str>, ready: bool, alt: Option<SharedString>, rcx: &RenderCx) -> Div {
     picture_fit(src, ready, alt, ObjectFit::Cover, rcx)
 }
 
 /// [`picture`], scaled as `fit` says.
-fn picture_fit(src: &str, ready: bool, alt: Option<SharedString>, fit: ObjectFit, rcx: &RenderCx) -> Div {
+fn picture_fit(src: Option<&str>, ready: bool, alt: Option<SharedString>, fit: ObjectFit, rcx: &RenderCx) -> Div {
     let theme = rcx.cx.theme();
     let muted = theme.muted_foreground;
     let frame = div().relative().overflow_hidden().bg(theme.muted);
+    let Some(src) = src.filter(|s| !s.is_empty()) else {
+        return frame.flex().items_center().justify_center().text_sm().text_color(muted).children(alt);
+    };
     if !ready {
         return frame.child(placeholder().size_full().rounded_none());
     }
@@ -92,8 +95,9 @@ fn image_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let theme = rcx.cx.theme();
     let (radius, muted) = (theme.radius_lg, theme.muted);
     // The whole picture, centred on a soft panel as OpenUI's blurred backdrop frames it.
-    let image =
-        picture_fit(src, ready, props.text("alt"), ObjectFit::Contain, rcx).size_full().bg(gpui::transparent_black());
+    let image = picture_fit(Some(src), ready, props.text("alt"), ObjectFit::Contain, rcx)
+        .size_full()
+        .bg(gpui::transparent_black());
     div().w_full().h(px(240.)).p(px(16.)).rounded(radius * 2.).bg(muted).child(image).into_any_element()
 }
 
@@ -138,7 +142,7 @@ fn image_gallery(el: &Element, rcx: &mut RenderCx) -> AnyElement {
                         cx.notify();
                     })
                 })
-                .child(picture(&image.src, ready(i), image.alt.clone(), rcx).size_full())
+                .child(picture(Some(&image.src), ready(i), image.alt.clone(), rcx).size_full())
                 .into_any_element()
         })
         .map(|tile| div().flex().child(tile))
@@ -253,7 +257,7 @@ fn preview(images: &[Picture], index: usize, state: &gpui::Entity<Gallery>, rcx:
                 .on_click(select(index.saturating_sub(1))),
         )
         .child(
-            picture_fit(&image.src, true, image.alt.clone(), ObjectFit::Contain, rcx)
+            picture_fit(Some(&image.src), true, image.alt.clone(), ObjectFit::Contain, rcx)
                 .flex_1()
                 .h_full()
                 .min_w_0()
@@ -278,7 +282,7 @@ fn preview(images: &[Picture], index: usize, state: &gpui::Entity<Gallery>, rcx:
             .border_color(if i == index { ring } else { gpui::transparent_black() })
             .cursor_pointer()
             .on_click(select(i))
-            .child(picture(&image.src, true, None, rcx).size_full())
+            .child(picture(Some(&image.src), true, None, rcx).size_full())
     }));
     let focus = state.read(rcx.cx).focus.clone();
     let panel = v_flex().w(px(720.)).h(px(600.)).p_4().gap_3().child(header).child(stage).child(thumbs);
