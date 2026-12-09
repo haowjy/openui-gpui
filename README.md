@@ -40,7 +40,7 @@ for a library of your own ([Your own components](#your-own-components)).
 - **The full language**, through `openui-gpui-lang/`, our fork of
   [wenod/openui-lang](https://github.com/wenod/openui-lang) (passes OpenUI's 1.0 conformance
   fixtures). It streams faster than OpenUI's own JS parser (`@openuidev/lang-core` 1.3.0):
-  46 ms against 57 ms for the largest fixture on a Ryzen 9 5900X. It covers `$state`
+  39 ms against 57 ms for the largest fixture on a Ryzen 9 5900X. It covers `$state`
   bindings, `Query`/`Mutation` with your data tools, actions (`@Set`, `@Run`,
   `@ToAssistant`, `@OpenUrl`), form rules, and edit replies that change only some statements.
 
