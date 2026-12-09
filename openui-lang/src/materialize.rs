@@ -32,6 +32,8 @@ pub struct Ctx<'a> {
     visiting: HashSet<String>,
     /// A statement used many times is lowered once (and reports its errors once), with its size.
     memo: HashMap<(bool, String), (Lowered, usize)>,
+    /// The statements that may be resolved more than once (see [`Ctx::roots`]); None: any.
+    reused: Option<HashSet<&'a str>>,
     depth: usize,
     size: usize,
     cut: bool,
@@ -47,6 +49,7 @@ impl<'a> Ctx<'a> {
             unreached: IndexSet::new(),
             visiting: HashSet::new(),
             memo: HashMap::new(),
+            reused: None,
             depth: 0,
             size: 0,
             cut: false,
@@ -72,6 +75,13 @@ impl<'a> Ctx<'a> {
             return false;
         }
         true
+    }
+
+    /// The statements that will be lowered directly (not through a reference). Only a statement
+    /// that more than one reference can reach gets memoized: the others are resolved at most
+    /// once, so their memo entry, a copy of the whole lowered value, would never be read.
+    pub fn roots<'r>(&mut self, roots: impl IntoIterator<Item = &'r str>) {
+        self.reused = Some(reused(self.syms, roots));
     }
 
     /// Runs `f` with problems naming statement `id`.
@@ -116,7 +126,7 @@ impl<'a> Ctx<'a> {
                 }
                 Lowered::Value(v)
             };
-            if ctx.unresolved.len() == before && !ctx.cut {
+            if ctx.unresolved.len() == before && !ctx.cut && ctx.reused.as_ref().is_none_or(|r| r.contains(name)) {
                 ctx.memo.insert(key, (out.clone(), ctx.size - size_before));
             }
             out
@@ -423,6 +433,36 @@ impl<'a> Ctx<'a> {
             dynamic,
         }))
     }
+}
+
+/// The statements more than one reference can reach from `roots`: how many times a statement
+/// is lowered is at most whether it is a root plus, for each reference to it, how many times the
+/// statement holding that reference is lowered. Counts stop at 2.
+fn reused<'a, 'r>(syms: &IndexMap<&'a str, &'a Node>, roots: impl IntoIterator<Item = &'r str>) -> HashSet<&'a str> {
+    let mut lowered: HashMap<&str, u8> = HashMap::new();
+    let mut resolved: HashMap<&'a str, u8> = HashMap::new();
+    // (statement, how many more times it is lowered), worked off a stack: chains can be long.
+    let mut work: Vec<(&str, u8)> = roots.into_iter().filter_map(|r| syms.get_key_value(r)).map(|(k, _)| (*k, 1)).collect();
+    while let Some((id, more)) = work.pop() {
+        let Some((&id, node)) = syms.get_key_value(id) else { continue };
+        let count = lowered.entry(id).or_default();
+        let next = (*count + more).min(2);
+        let more = next - *count;
+        *count = next;
+        if more == 0 {
+            continue;
+        }
+        node.walk(&mut |n| {
+            if let Node::Ref(name) = n
+                && let Some((&name, _)) = syms.get_key_value(name.as_str())
+            {
+                let r = resolved.entry(name).or_default();
+                *r = (*r + more).min(2);
+                work.push((name, more));
+            }
+        });
+    }
+    resolved.into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect()
 }
 
 /// Whether a value still needs evaluating.

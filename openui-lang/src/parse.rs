@@ -271,6 +271,9 @@ pub fn build(
     };
     let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
     let mut ctx = Ctx::new(&syms, lib, incomplete);
+    // Lowered below without a reference: the entry, and state, queries and mutations.
+    let direct = map.iter().filter(|(_, s)| !matches!(s, Statement::Value { .. })).map(|(id, _)| id.as_str());
+    ctx.roots(entry.iter().map(|e| e.0.as_str()).chain(direct));
     for (id, s) in &map {
         if Some(id) == entry.as_ref().map(|e| &e.0) || !matches!(s, Statement::Value { .. }) {
             continue;
