@@ -12,7 +12,10 @@ use gpui::{
 use gpui_component::{h_flex, v_flex};
 use openui_gpui_lang::Element;
 
-use super::{Axis, Frame, Ink, Table, format_value, label_stride, legend, no_data, plot_height, series_color, tooltip};
+use super::{
+    Axis, Frame, Ink, Table, XTickWidth, format_value, label_stride, legend, no_data, plot_height, series_color,
+    tooltip,
+};
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -31,13 +34,11 @@ const MAX_X_LABELS: usize = 12;
 /// The share of a category's band its bars may fill.
 const BAND_FILL: f32 = 0.76;
 
-/// The bottom labels of a band axis of `n` categories.
-fn band_labels(table: &Table, n: usize) -> (Vec<(f32, SharedString)>, f32) {
+/// The bottom labels of a band axis of `n` categories, with each shown label's fractional span.
+fn band_labels(table: &Table, n: usize) -> (Vec<(f32, SharedString)>, XTickWidth) {
     let stride = label_stride(n, MAX_X_LABELS);
     let ticks = (0..n).step_by(stride).map(|i| ((i as f32 + 0.5) / n as f32, table.label(i))).collect();
-    // Room for each label: wide when there are few of them.
-    let width = if n.div_ceil(stride) <= 6 { 140. } else { 72. };
-    (ticks, width)
+    (ticks, XTickWidth::Band(stride as f32 / n.max(1) as f32))
 }
 
 fn tick_count(height: f32) -> usize {

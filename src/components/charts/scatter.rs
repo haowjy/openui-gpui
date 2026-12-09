@@ -6,7 +6,7 @@ use gpui::{
 };
 use openui_gpui_lang::{Element, Value};
 
-use super::{Axis, Frame, Ink, format_value, no_data, num, series_color, tooltip};
+use super::{Axis, Frame, Ink, XTickWidth, format_value, no_data, num, series_color, tooltip};
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -104,7 +104,7 @@ fn scatter_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         height: HEIGHT,
         y_labels: true,
         x_ticks: x.ticks.iter().map(|t| (x.frac(*t), format_value(*t).into())).collect(),
-        x_tick_width: 64.,
+        x_tick_width: XTickWidth::Fixed(64.),
         x_grid: true,
         y,
         x_title: props.text("xLabel"),

@@ -83,6 +83,11 @@ builds the prompt itself and corrects the reply against the library while it str
 endpoints get the full `SYSTEM_PROMPT`. `OPENUI_PROMPT=full` sends the full prompt to the
 Gateway too.
 
+The chat installs sample data tools from `fixtures/*.tools.json` and describes them in the system
+prompt, so a model can write live `Query` dashboards for coding-agent runs and token use
+(`list_runs`, `token_usage`), service health (`get_service_stats`), support tickets
+(`list_tickets`), and site traffic (`get_daily_traffic`, `get_traffic_sources`, `get_top_pages`).
+
 ## Use it in your app
 
 ```toml

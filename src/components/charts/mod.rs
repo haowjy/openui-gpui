@@ -338,6 +338,37 @@ pub(super) fn x_tick(frac: f32, width: f32, text: SharedString) -> gpui::Div {
     div().absolute().top_0().left(relative(frac)).ml(px(-width / 2.)).w(px(width)).text_center().truncate().child(text)
 }
 
+/// A category label occupying its share (`span`, 0..=1) of the plot centred on `frac`, clamped
+/// independently at the plot edges so thinned edge ticks keep the full room up to their neighbour
+/// without overlapping, with a small inset between neighbours.
+fn x_band_tick(frac: f32, span: f32, text: SharedString) -> gpui::Div {
+    let raw_left = frac - span / 2.;
+    let raw_right = frac + span / 2.;
+    let left = raw_left.max(0.);
+    let right = raw_right.min(1.);
+    let label = div().w_full().truncate().child(text);
+    // Clamped edge ticks (only when stride > 1) hug the edge they sit beside so short labels stay
+    // under their bar/point while longer ones grow into the open side toward the next tick.
+    let label = if raw_left < -1e-4 && raw_right <= 1. + 1e-4 {
+        label.text_left()
+    } else if raw_right > 1. + 1e-4 && raw_left >= -1e-4 {
+        label.text_right()
+    } else {
+        label.text_center()
+    };
+    div().absolute().top_0().left(relative(left)).w(relative((right - left).max(0.))).px_1().child(label)
+}
+
+/// How a [`Frame`] sizes each x-axis tick label.
+#[derive(Clone, Copy)]
+pub(super) enum XTickWidth {
+    /// Fixed pixel width centred on the tick (numeric axes whose end ticks sit at 0 and 1).
+    Fixed(f32),
+    /// Fraction of the plot width per shown band (`stride / n`), clamped to the plot edges so
+    /// labels expand to fill available room and truncate without overlapping when tight.
+    Band(f32),
+}
+
 /// The frame of a chart with a value axis down the left: tick labels and grid lines, the plot
 /// (`marks`, laid over the grid), labels under it, axis titles and the legend.
 pub(super) struct Frame {
@@ -347,7 +378,7 @@ pub(super) struct Frame {
     pub y_labels: bool,
     /// Labels along the bottom: where each sits (0..1 across the plot) and its text.
     pub x_ticks: Vec<(f32, SharedString)>,
-    pub x_tick_width: f32,
+    pub x_tick_width: XTickWidth,
     /// Vertical grid lines at the x ticks (numeric x axes).
     pub x_grid: bool,
     pub x_title: Option<SharedString>,
@@ -380,7 +411,7 @@ impl Frame {
                 .h(px(16.))
                 .child(format_value(*t))
         });
-        let width = self.x_tick_width;
+        let tick_width = self.x_tick_width;
         v_flex()
             .w_full()
             .gap_1()
@@ -402,15 +433,14 @@ impl Frame {
                             .children(marks),
                     ),
             )
-            .child(
-                h_flex().w_full().child(div().flex_none().w(y_width)).child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .h(px(18.))
-                        .children(self.x_ticks.into_iter().map(|(at, text)| x_tick(at, width, text))),
-                ),
-            )
+            .child(h_flex().w_full().child(div().flex_none().w(y_width)).child(
+                div().relative().flex_1().min_w_0().h(px(18.)).children(self.x_ticks.into_iter().map(|(at, text)| {
+                    match tick_width {
+                        XTickWidth::Fixed(width) => x_tick(at, width, text),
+                        XTickWidth::Band(span) => x_band_tick(at, span, text),
+                    }
+                })),
+            ))
             .children(self.x_title.map(|t| div().w_full().pl(y_width).text_center().child(t)))
             .children(legend(&self.legend, ink).map(|l| div().pt_2().child(l)))
             .into_any_element()
