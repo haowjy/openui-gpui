@@ -286,11 +286,12 @@ impl<'a> RenderCx<'a> {
     }
 
     /// The value of a bindable prop: a bound `$name`'s current value, or the value written.
+    /// A pending prop (not arrived yet) reads as null.
     pub fn bound(&self, el: &Element, prop: &str) -> Value {
         match el.props.get(prop) {
             Some(Value::Bind(name)) => self.runtime.store().get(name).cloned().unwrap_or(Value::Null),
+            Some(Value::Pending) | None => Value::Null,
             Some(v) => v.clone(),
-            None => Value::Null,
         }
     }
 
