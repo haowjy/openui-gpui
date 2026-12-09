@@ -131,7 +131,8 @@ impl<'a> Ctx<'a> {
     /// `@Name(args)` of a library function or action: args by param name, literal ones checked.
     /// None when the call is invalid.
     fn call_args(&mut self, name: &str, args: &[Node], kind: Kind) -> Option<Vec<(String, Node)>> {
-        let params = self.lib.call(name).map(|d| d.params.clone()).unwrap_or_default();
+        let lib = self.lib;
+        let params: &[_] = lib.call(name).map_or(&[], |d| &d.params);
         if args.len() > params.len() {
             self.report.push(name, "", Issue::ExcessArgs { declared: params.len(), got: args.len() });
         }
@@ -139,7 +140,7 @@ impl<'a> Ctx<'a> {
             params.iter().zip(args).map(|(p, a)| (p.name.clone(), a.clone())).collect();
         let errors_before = self.report.errors.len();
         let mut invalid = false;
-        for p in &params {
+        for p in params {
             let at = named.iter().position(|(k, _)| *k == p.name);
             let lit = match at {
                 Some(i) => match named[i].1.literal() {
@@ -152,7 +153,7 @@ impl<'a> Ctx<'a> {
                 if !p.required || p.default.is_some() {
                     continue;
                 }
-                let signature = Some(signature(name, &params));
+                let signature = Some(signature(name, params));
                 let issue =
                     if at.is_some() { Issue::NullRequired { signature } } else { Issue::MissingRequired { signature } };
                 self.report.push(name, &format!("/{}", p.name), issue);
@@ -189,7 +190,8 @@ impl<'a> Ctx<'a> {
 
     fn lower_call(&mut self, call: &Call, scoped: &HashSet<String>) -> Node {
         let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
-        let Some(def) = self.lib.call(&call.name).cloned() else {
+        let lib = self.lib;
+        let Some(def) = lib.call(&call.name) else {
             return Node::Call(Call { args, ..call.clone() });
         };
         if def.lazy {
@@ -351,7 +353,8 @@ impl<'a> Ctx<'a> {
             };
             return Value::Expr(Box::new(node));
         }
-        let Some(def) = self.lib.component(name).cloned() else {
+        let lib = self.lib;
+        let Some(def) = lib.component(name) else {
             let available = self.lib.components.keys().cloned().collect();
             self.report.push(name, "", Issue::UnknownComponent { available });
             return Value::Null;
