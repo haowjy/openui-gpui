@@ -16,7 +16,12 @@
 mod common;
 mod llm;
 
-use futures::StreamExt as _;
+use std::time::{Duration, Instant};
+
+use futures::{
+    StreamExt as _,
+    future::{self, Either},
+};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TaskExt as _, Window,
@@ -36,6 +41,11 @@ use gpui_component::{
 use llm::{Delta, Endpoint, Role};
 use openui_gpui::{ActionEvent, OpenUiView, Reply};
 use openui_lang::{merge::merge, message};
+
+/// How long a streaming reply may go without text before the status says so. The reply keeps
+/// going: a slow local model can take minutes before its first token and pause mid-stream, so
+/// only the person, with Stop, decides that a silent server is stuck.
+const QUIET: Duration = Duration::from_secs(15);
 
 /// Requests to start from, on an empty chat.
 const SUGGESTIONS: [&str; 4] = [
@@ -64,6 +74,8 @@ struct Turn {
     sent: String,
     /// The reply as the model wrote it.
     reply: String,
+    /// When the request went out or text last arrived, to show a reply that has gone quiet.
+    last_text: Instant,
     shape: Shape,
     state: TurnState,
     view: Entity<OpenUiView>,
@@ -133,6 +145,7 @@ impl Chat {
             asked: asked.into(),
             sent,
             reply: String::new(),
+            last_text: Instant::now(),
             shape: Shape::Unknown,
             state: TurnState::Streaming,
             view,
@@ -142,7 +155,24 @@ impl Chat {
 
         let mut deltas = llm::stream_reply(&endpoint, history);
         self.reading = Some(cx.spawn(async move |this, cx| {
-            while let Some(delta) = deltas.next().await {
+            loop {
+                // Wake every second as well, so the quiet time under the reply counts up.
+                let tick = cx.background_executor().timer(Duration::from_secs(1));
+                let delta = match future::select(deltas.next(), tick).await {
+                    Either::Left((Some(delta), _)) => delta,
+                    Either::Left((None, _)) => break,
+                    Either::Right(_) => {
+                        let quiet = |chat: &mut Chat, cx: &mut Context<Chat>| {
+                            if chat.turns.last().is_some_and(|t| t.last_text.elapsed() >= QUIET) {
+                                cx.notify();
+                            }
+                        };
+                        if this.update(cx, quiet).is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                };
                 let ended = !matches!(delta, Delta::Text(_));
                 let alive = this.update(cx, |chat, cx| chat.receive(delta, cx)).is_ok();
                 if ended || !alive {
@@ -160,7 +190,10 @@ impl Chat {
         let following = self.scroll.offset().y <= -self.scroll.max_offset().y + px(48.);
         let Some(turn) = self.turns.last_mut() else { return };
         match delta {
-            Delta::Text(text) => turn.reply.push_str(&text),
+            Delta::Text(text) => {
+                turn.reply.push_str(&text);
+                turn.last_text = Instant::now();
+            }
             Delta::Done { cut_off } => turn.state = TurnState::Done { cut_off },
             Delta::Failed(message) => turn.state = TurnState::Failed(message.into()),
         }
@@ -410,7 +443,15 @@ impl Chat {
 impl Turn {
     fn render(&self, ix: usize, cx: &mut Context<Chat>) -> gpui::AnyElement {
         let status = match &self.state {
-            TurnState::Streaming => h_flex().gap_2().child(Spinner::new().small()).child("Writing…").into_any_element(),
+            TurnState::Streaming => {
+                let quiet = self.last_text.elapsed();
+                let text = if quiet < QUIET {
+                    "Writing…".to_string()
+                } else {
+                    format!("No text from the model for {} s", quiet.as_secs())
+                };
+                h_flex().gap_2().child(Spinner::new().small()).child(text).into_any_element()
+            }
             TurnState::Failed(message) => h_flex()
                 .gap_3()
                 .child(notice(IconName::CircleAlert, cx.theme().danger, message.clone(), cx))
