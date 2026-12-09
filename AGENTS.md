@@ -4,8 +4,8 @@ A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
 
 - Parsing and the runtime come from `openui-gpui-lang/`, our fork of wenod/openui-lang 0.1.1
   with its history. Change it there. It is a workspace crate published to crates.io under its
-  own name (crates.io's `openui-lang` is upstream's, without these changes). A release
-  publishes `openui-gpui-lang` first, and the root `Cargo.toml` requires that version.
+  own name (crates.io's `openui-lang` is upstream's, without these changes). Releasing both
+  crates is automated via PR labels (`release:patch|minor|major`); see `docs/releasing.md`.
   After changing how it parses, lowers or evaluates, compare
   `cargo run -p openui-gpui-lang --release --example bench` (per-stream cost of four fixtures in
   8-character chunks) before and after.
