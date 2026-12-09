@@ -92,7 +92,7 @@ prompt, so a model can write live `Query` dashboards for coding-agent runs and t
 
 ```toml
 [dependencies]
-openui-gpui = "0.1"
+openui-gpui = "0.2"
 gpui = { package = "gpui-pre", version = "=0.3.16" }   # the GPUI gpui-component 0.13 builds on
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-component = "0.13"
