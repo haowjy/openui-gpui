@@ -101,11 +101,7 @@ fn entity_list(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         rows.push((RowKind::Footer, footer));
     }
     if rows.is_empty() {
-        return if el.partial && rcx.streaming() {
-            placeholder().into_any_element()
-        } else {
-            gpui::Empty.into_any_element()
-        };
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
     }
     let count = rows.len();
     let children: Vec<AnyElement> = rows
@@ -159,11 +155,7 @@ fn list_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let items: Vec<&Element> = props.elements("items").collect();
     if items.is_empty() {
-        return if el.partial && rcx.streaming() {
-            placeholder().into_any_element()
-        } else {
-            gpui::Empty.into_any_element()
-        };
+        return if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() };
     }
     let style = ListStyle {
         image: props.str("variant") == Some("image"),
