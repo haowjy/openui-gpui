@@ -159,14 +159,17 @@ impl<'a> Ctx<'a> {
         self.lib.call(name).is_some() || is_reserved(name)
     }
 
+    fn check_arity(&mut self, name: &str, declared: usize, got: usize) {
+        if got > declared {
+            self.report.push(name, "", Issue::ExcessArgs { declared, got });
+        }
+    }
+
     /// `@Name(args)` of a library function or action: args by param name, literal ones checked.
     /// None when the call is invalid.
     fn call_args(&mut self, name: &str, args: &[Node], kind: Kind) -> Option<Vec<(String, Node)>> {
         let lib = self.lib;
         let params: &[_] = lib.call(name).map_or(&[], |d| &d.params);
-        if args.len() > params.len() {
-            self.report.push(name, "", Issue::ExcessArgs { declared: params.len(), got: args.len() });
-        }
         let mut named: Vec<(String, Node)> =
             params.iter().zip(args).map(|(p, a)| (p.name.clone(), a.clone())).collect();
         let errors_before = self.report.errors.len();
@@ -226,7 +229,11 @@ impl<'a> Ctx<'a> {
             return Node::Call(call.with(args, call.named.clone()));
         };
         // A built-in reads its args by position (`Eval::args`): naming them would copy each one.
-        if def.lazy || def.builtin {
+        if def.lazy {
+            return Node::Call(call.with(args, call.named.clone()));
+        }
+        self.check_arity(&call.name, def.params.len(), args.len());
+        if def.builtin {
             return Node::Call(call.with(args, call.named.clone()));
         }
         match self.call_args(&call.name, &args, def.kind) {
@@ -431,9 +438,7 @@ impl<'a> Ctx<'a> {
                 },
             }
         }
-        if call.args.len() > def.params.len() {
-            self.report.push(name, "", Issue::ExcessArgs { declared: def.params.len(), got: call.args.len() });
-        }
+        self.check_arity(name, def.params.len(), call.args.len());
         let mut missing = Vec::new();
         for p in def.params.iter().filter(|p| p.required) {
             if props.get(&p.name).is_none_or(Value::is_null) {
