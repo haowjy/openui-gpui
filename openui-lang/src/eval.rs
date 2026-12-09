@@ -194,19 +194,16 @@ impl<'a> Eval<'a> {
                 _ => Value::Plan(Plan::default()),
             };
         }
-        if let Some(named) = &call.named {
-            let component = self.lib.component(name);
+        if let Some(component) = self.lib.component(name) {
             let mut props = Map::new();
-            for (key, val) in named {
-                let bindable =
-                    component.and_then(|c| c.params.iter().find(|p| p.name == *key)).is_some_and(|p| p.bindable);
+            for (param, val) in component.params.iter().zip(&call.args) {
                 let v = match val {
-                    Node::State(n) if bindable && schema => Value::Bind(n.clone()),
+                    Node::State(n) if param.bindable && schema => Value::Bind(n.clone()),
                     Node::State(n) if schema => self.host.state(n),
                     Node::State(_) => Value::Expr(Box::new(val.clone())),
                     other => self.eval(other, schema),
                 };
-                props.insert(key.clone(), v);
+                props.insert(param.name.clone(), v);
             }
             let mut el = Element { name: name.to_string(), props, statement: None, partial: false, dynamic: true };
             if schema {

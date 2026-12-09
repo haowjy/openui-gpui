@@ -270,9 +270,9 @@ impl<'a> Ctx<'a> {
                     return self.lower_call(call, scoped);
                 }
                 let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
-                if let Some(def) = self.lib.component(&call.name) {
-                    let named = def.params.iter().zip(&args).map(|(p, a)| (p.name.clone(), a.clone())).collect();
-                    return Node::Call(call.with(args, Some(named)));
+                // A component's args are read by position too (`Eval::call`).
+                if self.lib.component(&call.name).is_some() {
+                    return Node::Call(call.with(args, call.named.clone()));
                 }
                 let available = self.lib.components.keys().cloned().collect();
                 self.report.push(&call.name, "", Issue::UnknownComponent { available });
