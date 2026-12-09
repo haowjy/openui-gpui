@@ -4,6 +4,14 @@ All notable changes to `openui-gpui` and `openui-gpui-lang` are documented in th
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and both crates share one version in lockstep under [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-09
+
+### Changed
+- `openui-gpui-lang` now shares `Element` nodes via `Arc<Element>` (`Value::Element`, `Parsed::root`, `Eval::{element,root}`, `Runtime::{tree,tree_and_problems}`), cutting streaming evaluation time by 46–76% across fixtures. (#20)
+
+### Fixed
+- Schema enum and required-key problems in already-finished statements now report as soon as the statement completes during streaming instead of waiting for the end of the reply. (#18)
+
 ## [0.1.1] - 2026-12-09
 
 ### Changed
