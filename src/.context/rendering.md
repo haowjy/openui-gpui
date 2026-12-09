@@ -110,12 +110,13 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   also carries the form's validation errors (`rcx.form_validation()`): `FormControl` shows
   them, and a primary `Button` that submits calls `forms::check_form` first.
 - **Passwords never reach the assistant.** Before the view emits a `continue_conversation` or
-  `open_url` event, `forms::without_passwords` takes what was typed into every
-  `Input(type: "password")` on the page out of `form_state` (its form field, or its
-  `$binding`), and drops any copy of that value from `form_state` and the `@ToAssistant`
-  context. Upstream React sends the password with the form; this is deliberately stricter. A
-  library action's event keeps it: the host's handler (a sign-in) may need it. A string that
-  merely contains the password (`"pw: " + $pw` as the message) is not caught.
+  `open_url` event, `forms::Passwords` takes what was typed into every `Input(type: "password")`
+  the page has drawn since its last reset out of `form_state` (its form field, or its
+  `$binding`), hidden since or not, and drops any copy of that value from `form_state`, the
+  action's params (the `@ToAssistant` context) and its message. Upstream React sends the
+  password with the form; this is deliberately stricter. A library action's event keeps it: the
+  host's handler (a sign-in) may need it. A string that merely contains the password
+  (`"pw: " + $pw` as the message) is not caught.
 - **Stateful widgets follow the runtime.** A widget entity (an `InputState`, a `SelectState`)
   is built in `rcx.use_state(|window, cx| ...)` (`cx` is the state's own `Context`, to create
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's

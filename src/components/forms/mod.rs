@@ -30,7 +30,7 @@ mod choice;
 mod range;
 mod text;
 
-pub(crate) use text::without_passwords;
+pub(crate) use text::Passwords;
 
 pub(crate) fn register(registry: &mut Registry) {
     registry.register("Form", form).register("FormControl", form_control).register("Label", label);

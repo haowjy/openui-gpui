@@ -11,6 +11,7 @@ use gpui_component::v_flex;
 use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
 use openui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
 
+use crate::components::forms::Passwords;
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
 
 /// Answers the page's `Query` and `Mutation` statements: `tool` is the tool name the model
@@ -37,6 +38,8 @@ pub struct OpenUiView {
     /// What the view draws from, worked out when the runtime changes rather than on every
     /// frame (animations re-render the view each frame).
     drawn: Drawn,
+    /// Kept out of the events that reach the assistant.
+    passwords: Passwords,
     /// Bumped by [`reset`](Self::reset): widget state and late tool answers from an earlier
     /// reply never reach the new one.
     generation: u64,
@@ -93,6 +96,7 @@ impl OpenUiView {
             tools: None,
             stream: Stream::new(),
             drawn: Drawn::default(),
+            passwords: Passwords::default(),
             generation: 0,
             started: Instant::now(),
             wake: None,
@@ -147,6 +151,7 @@ impl OpenUiView {
         self.stream = Stream::new();
         self.runtime = Runtime::new(self.library.clone());
         self.drawn = Drawn::default();
+        self.passwords = Passwords::default();
         self.generation += 1;
         self.wake = None;
         cx.notify();
@@ -197,9 +202,7 @@ impl OpenUiView {
         for effect in effects {
             match effect {
                 Effect::Redraw => redraw = true,
-                Effect::Event(event) => {
-                    cx.emit(crate::components::forms::without_passwords(event, self.drawn.tree.as_ref(), &self.runtime))
-                }
+                Effect::Event(event) => cx.emit(self.passwords.strip(event, &self.runtime)),
                 Effect::Fetch { id, tool, args, .. } => self.fetch(id, &tool, &args, cx),
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }
@@ -213,6 +216,9 @@ impl OpenUiView {
                 drawn.tree = self.drawn.tree.clone();
             }
             if drawn != self.drawn {
+                if let Some(tree) = &drawn.tree {
+                    self.passwords.collect(tree);
+                }
                 self.drawn = drawn;
                 cx.notify();
             }
