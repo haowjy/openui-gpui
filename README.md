@@ -3,6 +3,8 @@
 Render [OpenUI Lang](https://github.com/thesysdev/openui) natively in
 [GPUI](https://www.gpui.rs), live, as the model writes it. No webview, no JavaScript.
 
+![A model's OpenUI Lang reply streaming in on the left while the native GPUI page builds on the right: KPI cards, tabs, a table and a stacked bar chart, with the parse time and element count rising in the status bar](docs/demo.gif)
+
 OpenUI Lang is the compact language a model writes to describe a user interface instead of
 answering in prose: one statement per line, components called by name, references that can
 arrive before or after what they point to.
@@ -19,7 +21,10 @@ The model learns the components from a system prompt. `OpenUiView` re-parses the
 every chunk and draws the page so far with [gpui-component](https://crates.io/crates/gpui-component)
 widgets.
 
-![An agent-control dashboard streaming in: placeholders at 15%, cards and tabs at 50%, the finished page](docs/streaming.png)
+One crate holds both halves that OpenUI's React packages split in two: the streaming renderer
+(what `@openuidev/react-lang` does) and OpenUI's standard component library (what
+`@openuidev/react-ui` provides). `Registry` swaps any component for your own, or starts empty
+for a library of your own ([Your own components](#your-own-components)).
 
 - **All 82 components** of OpenUI's standard library render. That library is the one OpenUI
   ships with its React renderer (`openuiLibrary` in `@openuidev/react-ui` 0.20.3); this crate
