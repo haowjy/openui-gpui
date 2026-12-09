@@ -2,6 +2,7 @@
 //! kept; only the pending tail is parsed again, closed as needed.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 
@@ -19,7 +20,7 @@ pub struct Stream {
     cleaned: String,
     /// How far into `cleaned` is completed.
     done_to: usize,
-    done: IndexMap<String, Statement>,
+    done: IndexMap<String, Arc<Statement>>,
     done_count: usize,
     /// Unfenced: how much of `cleaned` is `buf`'s complete lines, how far into `buf` they reach,
     /// and the string open there.

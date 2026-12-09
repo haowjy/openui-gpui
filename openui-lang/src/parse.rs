@@ -2,6 +2,7 @@
 //! the page needs to run: state defaults, queries, mutations.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use indexmap::IndexMap;
 
@@ -97,8 +98,9 @@ pub struct Parsed {
     pub mutations: Vec<MutationInfo>,
     /// Queries in a cycle (spec §6.1): they never run.
     pub cycles: Vec<String>,
-    /// The statements as parsed, by name.
-    pub statements: IndexMap<String, Statement>,
+    /// The statements as parsed, by name. Shared: a stream hands the same completed statements
+    /// to every parse.
+    pub statements: IndexMap<String, Arc<Statement>>,
 }
 
 fn empty(incomplete: bool) -> Parsed {
@@ -117,8 +119,8 @@ pub fn statements(text: &str) -> Vec<Statement> {
 }
 
 /// Insert keeping the first position of a name: the later definition wins, where the first was.
-pub fn insert(map: &mut IndexMap<String, Statement>, s: Statement) {
-    map.insert(s.id().to_string(), s);
+pub fn insert(map: &mut IndexMap<String, Arc<Statement>>, s: Statement) {
+    map.insert(s.id().to_string(), Arc::new(s));
 }
 
 /// A whole text at once.
@@ -254,7 +256,7 @@ fn component_call(node: Option<&Node>) -> Option<&str> {
 
 /// Builds the result from the statements (spec §2.2–2.4).
 pub fn build(
-    map: IndexMap<String, Statement>,
+    map: IndexMap<String, Arc<Statement>>,
     incomplete: bool,
     count: usize,
     lib: &Library,
@@ -265,17 +267,17 @@ pub fn build(
     } else {
         map.values()
             .find(|s| {
-                matches!(s, Statement::Value { expr, .. } if component_call(Some(expr)).is_some_and(|n| Some(n) == lib.root.as_deref()))
+                matches!(&***s, Statement::Value { expr, .. } if component_call(Some(expr)).is_some_and(|n| Some(n) == lib.root.as_deref()))
             })
             .map(|s| (s.id().to_string(), true))
     };
     let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
     let mut ctx = Ctx::new(&syms, lib, incomplete);
     // Lowered below without a reference: the entry, and state, queries and mutations.
-    let direct = map.iter().filter(|(_, s)| !matches!(s, Statement::Value { .. })).map(|(id, _)| id.as_str());
+    let direct = map.iter().filter(|(_, s)| !matches!(&***s, Statement::Value { .. })).map(|(id, _)| id.as_str());
     ctx.roots(entry.iter().map(|e| e.0.as_str()).chain(direct));
     for (id, s) in &map {
-        if Some(id) == entry.as_ref().map(|e| &e.0) || !matches!(s, Statement::Value { .. }) {
+        if Some(id) == entry.as_ref().map(|e| &e.0) || !matches!(&**s, Statement::Value { .. }) {
             continue;
         }
         ctx.unreached.insert(id.clone());
@@ -305,7 +307,7 @@ pub fn build(
     let mut queries = Vec::new();
     let mut mutations = Vec::new();
     for s in map.values() {
-        match s {
+        match &**s {
             Statement::State { id, init } => {
                 // As the reference does: problems here name the entry's statement.
                 let lowered = ctx.value(init);
@@ -342,7 +344,7 @@ pub fn build(
     }
     // A `$name` used and not declared is declared with null.
     for s in map.values() {
-        let nodes: Vec<&Node> = match s {
+        let nodes: Vec<&Node> = match &**s {
             Statement::State { init, .. } => vec![init],
             Statement::Value { expr, .. } => vec![expr],
             Statement::Query { args, .. } | Statement::Mutation { args, .. } => args.iter().collect(),

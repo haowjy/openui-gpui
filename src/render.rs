@@ -408,7 +408,7 @@ impl<'a> RenderCx<'a> {
         let written = el
             .statement
             .as_ref()
-            .and_then(|s| match parsed.statements.get(s) {
+            .and_then(|s| match parsed.statements.get(s).map(|s| &**s) {
                 Some(Statement::Value { expr: Node::Call(call), .. }) if call.name == el.name => Some(call),
                 _ => None,
             })
@@ -425,7 +425,7 @@ impl<'a> RenderCx<'a> {
         for node in written {
             let arrived = match (node, items.get(next)) {
                 (_, None) => false,
-                (Node::Ref(name), Some(item)) => match parsed.statements.get(name) {
+                (Node::Ref(name), Some(item)) => match parsed.statements.get(name).map(|s| &**s) {
                     None => false,
                     // A component statement evaluates to an element carrying its name.
                     Some(Statement::Value { expr, .. }) if is_component(expr) => {

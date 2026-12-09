@@ -80,7 +80,7 @@ pub fn check(text: &str, lib: &Library, profile: &Profile) -> (Parsed, Vec<Probl
     let mut report = Report::default();
     for s in parsed.statements.values() {
         report.current = Some(s.id().to_string());
-        match s {
+        match &**s {
             Statement::Mutation { .. } if !profile.mutation => {
                 report.push("Mutation", "", Issue::NotAllowed { hint: profile.allowed() });
             }
