@@ -21,6 +21,13 @@ enum Lowered {
     Node(Node),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Mode {
+    Expr,
+    Plain,
+    Render,
+}
+
 pub struct Ctx<'a> {
     /// The statements' expressions, by name.
     pub syms: &'a IndexMap<&'a str, &'a Node>,
@@ -29,14 +36,11 @@ pub struct Ctx<'a> {
     pub unresolved: Vec<String>,
     /// Value statements not reached yet from the entry (orphans, once done).
     pub unreached: IndexSet<String>,
-    /// More text may arrive: a reference to a statement not written yet is pending, not absent.
-    streaming: bool,
-    /// How many component args are being lowered, around the current node: pending marks only
-    /// go where a renderer draws them, never into state defaults.
-    in_component: usize,
     visiting: HashSet<String>,
-    /// A statement used many times is lowered once (and reports its errors once), with its size.
-    memo: HashMap<(bool, String), (Lowered, usize)>,
+    cycles: usize,
+    /// Memo entries are specific to the lowering mode: a slot in the render tree may be
+    /// pending, but the same statement read into state may not.
+    memo: HashMap<(Mode, String), (Lowered, usize)>,
     /// The statements that may be resolved more than once (see [`Ctx::roots`]); None: any.
     reused: Option<HashSet<&'a str>>,
     depth: usize,
@@ -45,17 +49,16 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    /// `partial`: the text needed closing. `streaming`: the stream hasn't ended.
-    pub fn new(syms: &'a IndexMap<&'a str, &'a Node>, lib: &'a Library, partial: bool, streaming: bool) -> Ctx<'a> {
+    /// `partial`: the text needed closing.
+    pub fn new(syms: &'a IndexMap<&'a str, &'a Node>, lib: &'a Library, partial: bool) -> Ctx<'a> {
         Ctx {
             syms,
             lib,
             report: Report { errors: Vec::new(), current: None, partial },
             unresolved: Vec::new(),
             unreached: IndexSet::new(),
-            streaming,
-            in_component: 0,
             visiting: HashSet::new(),
+            cycles: 0,
             memo: HashMap::new(),
             reused: None,
             depth: 0,
@@ -100,14 +103,18 @@ impl<'a> Ctx<'a> {
         out
     }
 
-    fn resolve(&mut self, name: &str, expr: bool) -> Lowered {
-        let Some(target) = self.syms.get(name).filter(|_| !self.visiting.contains(name)) else {
+    fn resolve(&mut self, name: &str, mode: Mode) -> Lowered {
+        let expr = mode == Mode::Expr;
+        let target = self.syms.get(name);
+        let cycle = self.visiting.contains(name);
+        let Some(target) = target.filter(|_| !cycle) else {
+            self.cycles += usize::from(cycle);
             self.unresolved.push(name.to_string());
             if expr {
                 return Lowered::Node(Node::Missing(name.to_string()));
             }
             // A statement not written yet may still arrive; a cycle never resolves.
-            let pending = self.streaming && self.in_component > 0 && !self.syms.contains_key(name);
+            let pending = mode == Mode::Render && !cycle;
             return Lowered::Value(if pending { Value::Pending } else { Value::Null });
         };
         self.unreached.shift_remove(name);
@@ -117,7 +124,7 @@ impl<'a> Ctx<'a> {
             let node = Node::Result { name: name.to_string(), mutation: c.name == "Mutation" };
             return if expr { Lowered::Node(node) } else { Lowered::Value(Value::Expr(Box::new(node))) };
         }
-        let key = (expr, name.to_string());
+        let key = (mode, name.to_string());
         if let Some(size) = self.memo.get(&key).map(|(_, size)| *size) {
             // A reuse costs what the first lowering did: shared references cannot double unseen.
             // Checked before the copy, so a cut-off page copies nothing large.
@@ -133,7 +140,7 @@ impl<'a> Ctx<'a> {
             let out = if expr {
                 Lowered::Node(ctx.expr(target, &HashSet::new()))
             } else {
-                let mut v = ctx.value(target);
+                let mut v = ctx.value(target, mode == Mode::Render);
                 if let Value::Element(el) = &mut v {
                     el.statement = Some(name.to_string());
                 }
@@ -146,26 +153,6 @@ impl<'a> Ctx<'a> {
         });
         self.visiting.remove(name);
         out
-    }
-
-    /// While streaming, a component written as `node` (a call, or a reference to a component
-    /// statement) that lowered to nothing hasn't arrived yet: its statement or a required prop is
-    /// still to come. Inside a component it is pending rather than dropped.
-    fn unbuilt_component(&self, node: &Node) -> bool {
-        if !self.streaming || self.in_component == 0 {
-            return false;
-        }
-        let call = match node {
-            Node::Call(c) => c,
-            // A cycle never resolves.
-            Node::Ref(n) if self.visiting.contains(n) => return false,
-            Node::Ref(n) => match self.syms.get(n.as_str()) {
-                Some(Node::Call(c)) => c,
-                _ => return false,
-            },
-            _ => return false,
-        };
-        !call.func && !self.runtime_call(&call.name)
     }
 
     fn runtime_call(&self, name: &str) -> bool {
@@ -287,7 +274,7 @@ impl<'a> Ctx<'a> {
                 Node::Null
             }
             Node::Ref(n) if scoped.contains(n) => node.clone(),
-            Node::Ref(n) => match self.resolve(n, true) {
+            Node::Ref(n) => match self.resolve(n, Mode::Expr) {
                 Lowered::Node(n) => n,
                 Lowered::Value(v) => Node::of(v),
             },
@@ -329,23 +316,24 @@ impl<'a> Ctx<'a> {
     }
 
     /// A value: components built and checked, literals plain, the rest kept for the runtime.
-    pub fn value(&mut self, node: &Node) -> Value {
+    /// Only the tree of a streaming reply can contain pending slots.
+    pub fn value(&mut self, node: &Node, pending: bool) -> Value {
         if !self.enter(1) {
             return Value::Null;
         }
         self.depth += 1;
-        let out = self.value_in(node);
+        let out = self.value_in(node, pending);
         self.depth -= 1;
         out
     }
 
-    fn value_in(&mut self, node: &Node) -> Value {
+    fn value_in(&mut self, node: &Node, pending: bool) -> Value {
         match node {
             Node::TooDeep => {
                 self.cut_off(Issue::TooDeep);
                 Value::Null
             }
-            Node::Ref(n) => match self.resolve(n, false) {
+            Node::Ref(n) => match self.resolve(n, if pending { Mode::Render } else { Mode::Plain }) {
                 Lowered::Value(v) => v,
                 Lowered::Node(n) => Value::Expr(Box::new(n)),
             },
@@ -360,26 +348,39 @@ impl<'a> Ctx<'a> {
                     if matches!(item, Node::Missing(_)) {
                         continue;
                     }
-                    let v = self.value(item);
-                    // A component that was dropped, or an unresolved reference, leaves no hole;
-                    // while streaming, one that may still arrive keeps its place as pending.
+                    let v = self.value(item, pending);
                     if v.is_null() && matches!(item, Node::Call(_) | Node::Ref(_)) {
-                        if self.unbuilt_component(item) {
-                            out.push(Value::Pending);
-                        }
                         continue;
                     }
                     out.push(v);
                 }
                 Value::List(out)
             }
-            Node::Map(entries) => Value::Map(entries.iter().map(|(k, v)| (k.clone(), self.value(v))).collect()),
-            Node::Call(call) => self.component(call),
+            Node::Map(entries) => {
+                Value::Map(entries.iter().map(|(k, v)| (k.clone(), self.value(v, pending))).collect())
+            }
+            Node::Call(call) => {
+                let cycles = self.cycles;
+                let v = self.component(call, pending);
+                // An unusable component retains its slot only while it might still arrive.
+                // Mark it here, so aliases to the component carry the same result.
+                if pending
+                    && v.is_null()
+                    && !self.cut
+                    && cycles == self.cycles
+                    && !call.func
+                    && !self.runtime_call(&call.name)
+                {
+                    Value::Pending
+                } else {
+                    v
+                }
+            }
             other => Value::Expr(Box::new(self.expr(other, &HashSet::new()))),
         }
     }
 
-    fn component(&mut self, call: &Call) -> Value {
+    fn component(&mut self, call: &Call, pending: bool) -> Value {
         let name = call.name.as_str();
         if call.func && !self.runtime_call(name) {
             self.report.push(name, "", Issue::UnknownFunction);
@@ -405,12 +406,8 @@ impl<'a> Ctx<'a> {
         };
         let mut props = Map::with_capacity(def.params.len());
         let mut drop = false;
-        self.in_component += 1;
         for (param, arg) in def.params.iter().zip(&call.args) {
-            let mut value = self.value(arg);
-            if value.is_null() && self.unbuilt_component(arg) {
-                value = Value::Pending;
-            }
+            let value = self.value(arg, pending);
             // Checked before it moves into `props`: a copy here would copy the whole subtree.
             let checked = param
                 .schema
@@ -434,7 +431,6 @@ impl<'a> Ctx<'a> {
                 },
             }
         }
-        self.in_component -= 1;
         if call.args.len() > def.params.len() {
             self.report.push(name, "", Issue::ExcessArgs { declared: def.params.len(), got: call.args.len() });
         }

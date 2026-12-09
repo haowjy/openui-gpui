@@ -275,7 +275,7 @@ pub fn build(
             .map(|s| (s.id().to_string(), true))
     };
     let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
-    let mut ctx = Ctx::new(&syms, lib, incomplete, streaming);
+    let mut ctx = Ctx::new(&syms, lib, incomplete);
     // Lowered below without a reference: the entry, and state, queries and mutations.
     let direct = map.iter().filter(|(_, s)| !matches!(&***s, Statement::Value { .. })).map(|(id, _)| id.as_str());
     ctx.roots(entry.iter().map(|e| e.0.as_str()).chain(direct));
@@ -289,7 +289,7 @@ pub fn build(
     let mut root = None;
     let mut root_expr = None;
     if let Some((id, _)) = &entry {
-        match ctx.value(syms[id.as_str()]) {
+        match ctx.value(syms[id.as_str()], streaming) {
             Value::Element(mut el) => {
                 el.statement = Some(id.clone());
                 root = Some(*el);
@@ -313,7 +313,7 @@ pub fn build(
         match &**s {
             Statement::State { id, init } => {
                 // As the reference does: problems here name the entry's statement.
-                let lowered = ctx.value(init);
+                let lowered = ctx.value(init, false);
                 let v = state_default(lowered, &state, lib);
                 state.insert(id.clone(), v);
             }
