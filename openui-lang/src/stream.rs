@@ -1,5 +1,5 @@
 //! Streaming (spec §4): a valid render after every chunk. Completed statements are parsed once and
-//! kept; only the pending tail is parsed again, closed as needed.
+//! kept while text arrives; a complete result uses the whole-text parser.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -8,7 +8,7 @@ use indexmap::IndexMap;
 
 use crate::js;
 use crate::library::Library;
-use crate::parse::{Parsed, PartialRef, Statement, build, insert, statements};
+use crate::parse::{Parsed, PartialRef, Statement, build, insert, parse, statements};
 use crate::source::{auto_close, prepare, strip_line};
 
 /// A text arriving a chunk at a time.
@@ -153,6 +153,9 @@ impl Stream {
 
     /// The program so far.
     pub fn result(&mut self, complete: bool, lib: &Library) -> Parsed {
+        if complete {
+            return parse(&self.buf, lib);
+        }
         let end = self.refresh();
         let pending_start = self.scan(end);
         let pending = js::trim(&self.cleaned[pending_start.min(end)..end]).to_string();
@@ -160,7 +163,7 @@ impl Stream {
             if self.done_count == 0 {
                 return Parsed { incomplete: true, ..Parsed::default() };
             }
-            return build(self.done.clone(), false, !complete, self.done_count, lib, None);
+            return build(self.done.clone(), false, true, self.done_count, lib, None);
         }
         let (closed, incomplete) = auto_close(&pending);
         let list = statements(&closed);
@@ -168,7 +171,7 @@ impl Stream {
             if self.done_count == 0 {
                 return Parsed { incomplete, ..Parsed::default() };
             }
-            return build(self.done.clone(), incomplete, !complete, self.done_count, lib, None);
+            return build(self.done.clone(), incomplete, true, self.done_count, lib, None);
         }
         let n = list.len();
         let mut all = self.done.clone();
@@ -183,11 +186,10 @@ impl Stream {
             insert(&mut all, s);
         }
         // A `$name` ending the text may still be growing (`$d` of `$dishes`).
-        let tail = if complete { None } else { trailing_state(&self.buf) };
-        let partial =
-            tail.filter(|t| pending.ends_with(t.as_str()) && !mentions(&pending[..pending.len() - t.len()], t));
+        let partial = trailing_state(&self.buf)
+            .filter(|t| pending.ends_with(t.as_str()) && !mentions(&pending[..pending.len() - t.len()], t));
         let partial = partial.map(|name| PartialRef { name, statements: pending_ids });
-        build(all, incomplete, !complete, self.done_count + n, lib, partial.as_ref())
+        build(all, incomplete, true, self.done_count + n, lib, partial.as_ref())
     }
 }
 
