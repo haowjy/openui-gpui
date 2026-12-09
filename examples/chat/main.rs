@@ -246,11 +246,12 @@ impl Turn {
     /// Hands the reply so far to the view. `base`: the previous page, should this reply edit it.
     fn show(&mut self, base: Option<String>, cx: &mut App) {
         let streaming = matches!(self.state, TurnState::Streaming);
-        // A failed or cancelled request stops the page where it got to; its queries never run.
+        // A failed, cancelled or length-limited reply stops the page where it got to; its
+        // queries never run: the model didn't finish writing them.
         let reply = match self.state {
             TurnState::Streaming => Reply::Streaming,
-            TurnState::Done { .. } => Reply::Ended,
-            TurnState::Failed(_) | TurnState::Stopped => Reply::Stopped,
+            TurnState::Done { cut_off: false } => Reply::Ended,
+            TurnState::Done { cut_off: true } | TurnState::Failed(_) | TurnState::Stopped => Reply::Stopped,
         };
         let content = self.reply_content(streaming);
         if let Shape::Unknown = self.shape
