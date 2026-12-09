@@ -33,7 +33,8 @@ No UI toolkit, no async runtime, no JavaScript and no C code.
 | Beyond the fixtures | Every fixture program cut at every character still equals a whole parse. The 1.1 additions (fences, maths over lists, expression defaults, queries that wait for each other, `query-cycle`) and lang-core 1.2's named prop types have their own tests in [`tests/spec_1_1.rs`](tests/spec_1_1.rs), since the upstream fixtures are still 1.0. |
 | Reference implementation | `@openuidev/lang-core` 1.2.0, without `dataSources` |
 
-Run them with `cargo test`.
+Run them with `cargo test`. `cargo run --release --example bench` streams four of the renderer's
+recorded replies in 8-character chunks, rebuilding the page after each, and prints the cost per reply.
 
 ## Example
 
