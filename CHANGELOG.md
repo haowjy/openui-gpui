@@ -4,6 +4,17 @@ All notable changes to `openui-gpui` and `openui-gpui-lang` are documented in th
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and both crates share one version in lockstep under [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-09
+
+### Changed
+- The README's "Use it in your app" installs `openui-gpui = "0.1"` from crates.io, in place of the git dependency. (#14)
+- The README's "Run it" section is split into Requirements (Rust, and the Linux libraries any GPUI build links against), Try the demo, and a Develop section at the end for the test, bench, snapshot and coverage commands. (#14)
+
+### Fixed
+- Bar, line and area charts now size category x-axis labels to each band's share of the plot width instead of a fixed 140 px box, so long labels show in full when there is room and truncate cleanly without overlapping on narrow widths. (#19)
+- `examples/chat` now installs the sample data tools from `fixtures/*.tools.json` and describes them in the system prompt, so live `Query` dashboards populate with data instead of failing with `ToolError::NotFound`. (#19)
+- `examples/chat` now offers Retry on stopped and length-cut turns as well as failed ones, keeps retried earlier turns in place in the conversation, and styles the Stopped state as a visible warning notice matching the length-limit notice. (#19)
+
 ## [0.1.0] - 2026-12-09
 
 ### Added
