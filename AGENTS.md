@@ -2,7 +2,8 @@
 
 A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
 
-- Parsing and the runtime come from the `openui-lang` crate; don't fork it.
+- Parsing and the runtime come from `openui-lang/`, a vendored copy of wenod/openui-lang
+  0.1.1 with its history. Change it there; it is a workspace crate, not a crates.io dependency.
 - GPUI is `gpui-pre` =0.3.16 (renamed `gpui`), the version gpui-component 0.13 builds on.
 - How rendering works, element keys and widget state, and how to add a component group:
   `src/.context/rendering.md`.
