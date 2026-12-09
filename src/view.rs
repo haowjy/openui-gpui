@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
 use openui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
-use openui_lang::{Element, Library, Parsed, Problem, Stream, Value};
+use openui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
 
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
 
@@ -34,10 +34,9 @@ pub struct OpenUiView {
     tools: Option<Rc<dyn Tools>>,
     stream: Stream,
     runtime: Runtime,
-    /// The evaluated tree, worked out when the runtime changes rather than on every frame
-    /// (animations re-render the view each frame).
-    tree: Option<Element>,
-    streaming: bool,
+    /// What the view draws from, worked out when the runtime changes rather than on every
+    /// frame (animations re-render the view each frame).
+    drawn: Drawn,
     /// Bumped by [`reset`](Self::reset): widget state and late tool answers from an earlier
     /// reply never reach the new one.
     generation: u64,
@@ -46,6 +45,38 @@ pub struct OpenUiView {
 }
 
 impl EventEmitter<Event> for OpenUiView {}
+
+/// Everything a frame of the page is drawn from. A new chunk that leaves all of it as it was
+/// (whitespace, a comment, a statement nothing refers to yet) needs no new frame.
+#[derive(Default, PartialEq)]
+struct Drawn {
+    /// The evaluated tree.
+    tree: Option<Element>,
+    streaming: bool,
+    /// Some query is fetching (`RenderCx::loading`).
+    fetching: bool,
+    problems: Vec<Problem>,
+    /// `$state` and form fields, which controls and bindings read outside the tree.
+    state: Map,
+    /// The statement being written: its section's header shows a pulsing dot
+    /// (`layout::streaming_section`).
+    newest: Option<String>,
+}
+
+impl Drawn {
+    fn of(runtime: &Runtime, streaming: bool) -> Drawn {
+        let (tree, problems) = runtime.tree_and_problems();
+        let parsed = runtime.parsed();
+        Drawn {
+            tree,
+            streaming,
+            fetching: parsed.queries.iter().any(|q| runtime.query_status(&q.id).0),
+            problems,
+            state: runtime.store().snapshot(),
+            newest: streaming.then(|| parsed.statements.keys().last().cloned()).flatten(),
+        }
+    }
+}
 
 impl OpenUiView {
     /// An empty page for OpenUI's standard library.
@@ -61,8 +92,7 @@ impl OpenUiView {
             registry: Rc::new(registry),
             tools: None,
             stream: Stream::new(),
-            tree: None,
-            streaming: false,
+            drawn: Drawn::default(),
             generation: 0,
             started: Instant::now(),
             wake: None,
@@ -116,8 +146,7 @@ impl OpenUiView {
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.stream = Stream::new();
         self.runtime = Runtime::new(self.library.clone());
-        self.tree = None;
-        self.streaming = false;
+        self.drawn = Drawn::default();
         self.generation += 1;
         self.wake = None;
         cx.notify();
@@ -131,7 +160,7 @@ impl OpenUiView {
     /// Chunks are arriving and neither [`finish`](Self::finish) nor [`stop`](Self::stop) has
     /// been called.
     pub fn is_streaming(&self) -> bool {
-        self.streaming
+        self.drawn.streaming
     }
 
     pub fn runtime(&self) -> &Runtime {
@@ -139,8 +168,8 @@ impl OpenUiView {
     }
 
     /// The parser's, evaluator's and failed fetches' problems, for a host to log or show.
-    pub fn problems(&self) -> Vec<Problem> {
-        self.runtime.problems()
+    pub fn problems(&self) -> &[Problem] {
+        &self.drawn.problems
     }
 
     pub(crate) fn runtime_mut(&mut self) -> &mut Runtime {
@@ -148,9 +177,8 @@ impl OpenUiView {
     }
 
     fn load(&mut self, parsed: Parsed, reply: Reply, cx: &mut Context<Self>) {
-        self.streaming = reply == Reply::Streaming;
         let effects = self.runtime.set_program(parsed, reply);
-        self.apply(effects, cx);
+        self.carry_out(effects, reply == Reply::Streaming, cx);
     }
 
     fn now_ms(&self) -> u64 {
@@ -159,7 +187,13 @@ impl OpenUiView {
 
     /// Carries out what the runtime asked for.
     pub(crate) fn apply(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
-        let mut redraw = false;
+        self.carry_out(effects, self.drawn.streaming, cx);
+    }
+
+    /// Carries out effects, `streaming` saying where the reply stands. A redraw that leaves
+    /// what is drawn as it was notifies nothing, so GPUI lays out and paints nothing.
+    fn carry_out(&mut self, effects: Vec<Effect>, streaming: bool, cx: &mut Context<Self>) {
+        let mut redraw = streaming != self.drawn.streaming;
         for effect in effects {
             match effect {
                 Effect::Redraw => redraw = true,
@@ -169,8 +203,11 @@ impl OpenUiView {
             }
         }
         if redraw {
-            self.tree = self.runtime.tree().0;
-            cx.notify();
+            let drawn = Drawn::of(&self.runtime, streaming);
+            if drawn != self.drawn {
+                self.drawn = drawn;
+                cx.notify();
+            }
         }
     }
 
@@ -211,13 +248,14 @@ impl OpenUiView {
 impl Render for OpenUiView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let handle = RuntimeHandle::new(cx.weak_entity());
-        let mut rcx = RenderCx::new(window, cx, &self.runtime, &self.registry, handle, self.streaming, self.generation);
+        let streaming = self.drawn.streaming;
+        let mut rcx = RenderCx::new(window, cx, &self.runtime, &self.registry, handle, streaming, self.generation);
         // What the page refers to but hasn't arrived yet holds its place inside its container
         // (`RenderCx::children`); before there is a page at all, one skeleton shows the reply
         // has started.
-        let page = match &self.tree {
+        let page = match &self.drawn.tree {
             Some(root) => rcx.render(root, "root"),
-            None if self.streaming => placeholder().into_any_element(),
+            None if streaming => placeholder().into_any_element(),
             None => gpui::Empty.into_any_element(),
         };
         v_flex().w_full().gap_3().child(page)

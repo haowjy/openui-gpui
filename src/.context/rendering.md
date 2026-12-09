@@ -7,8 +7,17 @@ follows. Read this before adding a component group.
 
 `OpenUiView` (`src/view.rs`) owns an `openui_lang::Stream` and `Runtime`. Every chunk re-parses
 the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
-(`Runtime::tree`) once, not per frame: skeletons and the text fade animate, so the view
-re-renders every frame while they show. `render` walks that tree through the `Registry`
+(`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
+view re-renders every frame while they show. Those frames come from the animations themselves
+(`window.request_animation_frame` notifies the view), not from chunks.
+
+What a frame is drawn from is kept together in `view::Drawn`: the tree, streaming, whether a
+query fetches, the problems, `$state` and form fields (controls and bindings read them outside
+the tree), and the newest statement (its section's header pulses). A redraw that leaves all of
+that equal notifies nothing, so a chunk that changes nothing visible (whitespace, a comment, a
+statement nothing refers to yet) costs no layout or paint: about a fifth of all chunks over the
+fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
+it alone won't show. `render` walks that tree through the `Registry`
 (`src/render.rs`): component name → `Fn(&Element, &mut RenderCx) -> AnyElement`.
 
 `finish` ends the reply (`Reply::Ended`: queries run); `stop` cuts it short (`Reply::Stopped`:

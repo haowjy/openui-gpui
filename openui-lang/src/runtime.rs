@@ -574,10 +574,16 @@ impl Runtime {
 
     /// Every problem: the parser's, the runtime's, and failed fetches.
     pub fn problems(&self) -> Vec<Problem> {
+        self.tree_and_problems().1
+    }
+
+    /// The tree to draw and every problem, from one evaluation.
+    pub fn tree_and_problems(&self) -> (Option<Element>, Vec<Problem>) {
+        let (tree, runtime) = self.tree();
         let mut out = self.parsed.errors.clone();
-        out.extend(self.tree().1);
+        out.extend(runtime);
         out.extend(self.queries.values().filter_map(|q| q.error.clone()));
-        out
+        (tree, out)
     }
 
     /// A query is fetching, and whether it has failed.
