@@ -71,7 +71,7 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. A required
   prop can be missing while streaming: when it refers to a statement not written yet, the prop
   holds `Value::Pending` (openui-lang's README, "Pending values") and the element still reaches
-  you. `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder
+  you, whether the model wrote it directly or an expression built it (`cond ? Table(…) : …`). `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder
   for it. An element missing a required arg it hasn't written at all is still dropped.
 - **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
   reply streams it draws a placeholder for each pending item, a child the model has referred to

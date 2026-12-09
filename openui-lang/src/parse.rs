@@ -9,7 +9,7 @@ use indexmap::IndexMap;
 use crate::eval::{Eval, Host};
 use crate::lex::tokenize;
 use crate::library::{Kind, Library, is_builtin, is_reserved};
-use crate::materialize::Ctx;
+use crate::materialize::{At, Ctx};
 use crate::problem::Problem;
 use crate::schema::{Issue, NoRoot};
 use crate::source::{auto_close, prepare};
@@ -318,7 +318,8 @@ pub fn build(
                 state.insert(id.clone(), v);
             }
             Statement::Query { id, args, .. } => {
-                let a: Vec<Node> = ctx.within(id, |ctx| args.iter().map(|a| ctx.expr(a, &HashSet::new())).collect());
+                let a: Vec<Node> =
+                    ctx.within(id, |ctx| args.iter().map(|a| ctx.expr(a, &HashSet::new(), At::Plain)).collect());
                 let get = |i: usize| a.get(i).cloned();
                 let deps = get(1).map(|n| state_refs(&n)).unwrap_or_default();
                 let waits_for = query_reads(&[&get(0), &get(1)]);
@@ -333,7 +334,8 @@ pub fn build(
                 });
             }
             Statement::Mutation { id, args, .. } => {
-                let a: Vec<Node> = ctx.within(id, |ctx| args.iter().map(|a| ctx.expr(a, &HashSet::new())).collect());
+                let a: Vec<Node> =
+                    ctx.within(id, |ctx| args.iter().map(|a| ctx.expr(a, &HashSet::new(), At::Plain)).collect());
                 mutations.push(MutationInfo { id: id.clone(), tool: a.first().cloned(), args: a.get(1).cloned() });
             }
             Statement::Value { .. } => {}

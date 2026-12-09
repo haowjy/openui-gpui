@@ -23,9 +23,34 @@ enum Lowered {
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Mode {
-    Expr,
+    Expr(At),
     Plain,
     Render,
+}
+
+/// Where an expression sits, for the pending rules: a component's props and list items get them
+/// however the component is produced (an expression builds components in `Eval::call`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub enum At {
+    /// Plain computation, or a finished reply: no pending values.
+    Plain,
+    /// In a streaming reply's tree, not itself a prop: a component built here gets slots.
+    Render,
+    /// A component's prop, or an item of a list (or value of an object) that is one.
+    Slot,
+}
+
+impl At {
+    /// Where a component's args sit, built at `self`.
+    fn args(self) -> At {
+        if self == At::Plain { At::Plain } else { At::Slot }
+    }
+
+    /// Where an operand of computation sits: what it computes is not a slot, but a component
+    /// built inside it (`$show && Card(…)`) still has slots.
+    fn operand(self) -> At {
+        if self == At::Plain { At::Plain } else { At::Render }
+    }
 }
 
 pub struct Ctx<'a> {
@@ -104,18 +129,19 @@ impl<'a> Ctx<'a> {
     }
 
     fn resolve(&mut self, name: &str, mode: Mode) -> Lowered {
-        let expr = mode == Mode::Expr;
+        let expr = matches!(mode, Mode::Expr(_));
         let target = self.syms.get(name);
         let cycle = self.visiting.contains(name);
         let Some(target) = target.filter(|_| !cycle) else {
             self.cycles += usize::from(cycle);
             self.unresolved.push(name.to_string());
-            if expr {
-                return Lowered::Node(Node::Missing(name.to_string()));
-            }
             // A statement not written yet may still arrive; a cycle never resolves.
-            let pending = mode == Mode::Render && !cycle;
-            return Lowered::Value(if pending { Value::Pending } else { Value::Null });
+            return match mode {
+                Mode::Expr(At::Slot) if !cycle => Lowered::Node(Node::of(Value::Pending)),
+                Mode::Expr(_) => Lowered::Node(Node::Missing(name.to_string())),
+                Mode::Render if !cycle => Lowered::Value(Value::Pending),
+                _ => Lowered::Value(Value::Null),
+            };
         };
         self.unreached.shift_remove(name);
         if let Node::Call(c) = target
@@ -137,8 +163,8 @@ impl<'a> Ctx<'a> {
         let size_before = self.size;
         let out = self.within(name, |ctx| {
             let before = ctx.unresolved.len();
-            let out = if expr {
-                Lowered::Node(ctx.expr(target, &HashSet::new()))
+            let out = if let Mode::Expr(at) = mode {
+                Lowered::Node(ctx.expr(target, &HashSet::new(), at))
             } else {
                 let mut v = ctx.value(target, mode == Mode::Render);
                 if let Value::Element(el) = &mut v {
@@ -219,8 +245,9 @@ impl<'a> Ctx<'a> {
         (!invalid).then_some(named)
     }
 
+    /// A library function or action call: its args are computation, never pending.
     fn lower_call(&mut self, call: &Call, scoped: &HashSet<String>) -> Node {
-        let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
+        let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped, At::Plain)).collect();
         let lib = self.lib;
         let Some(def) = lib.call(&call.name) else {
             return Node::Call(call.with(args, call.named.clone()));
@@ -239,8 +266,9 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// `@Each(array, var, template)`: the loop variable is in scope inside its template.
-    fn lower_each(&mut self, call: &Call, scoped: &HashSet<String>) -> Option<Node> {
+    /// `@Each(array, var, template)`: the loop variable is in scope inside its template, and the
+    /// components the template builds get slots.
+    fn lower_each(&mut self, call: &Call, scoped: &HashSet<String>, at: At) -> Option<Node> {
         let def = self.lib.call(&call.name)?;
         if def.kind != Kind::Function || !def.lazy || call.args.len() < 3 {
             return None;
@@ -251,30 +279,39 @@ impl<'a> Ctx<'a> {
         };
         let mut inner = scoped.clone();
         inner.insert(var);
-        let args =
-            call.args.iter().enumerate().map(|(i, a)| if i == 1 { a.clone() } else { self.expr(a, &inner) }).collect();
+        let args = call
+            .args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| match i {
+                0 => self.expr(a, &inner, At::Plain),
+                1 => a.clone(),
+                _ => self.expr(a, &inner, at.operand()),
+            })
+            .collect();
         Some(Node::Call(call.with(args, call.named.clone())))
     }
 
     /// A node for the runtime: references resolved, library components' args named.
-    pub fn expr(&mut self, node: &Node, scoped: &HashSet<String>) -> Node {
+    pub fn expr(&mut self, node: &Node, scoped: &HashSet<String>, at: At) -> Node {
         if !self.enter(1) {
             return Node::Null;
         }
         self.depth += 1;
-        let out = self.expr_in(node, scoped);
+        let out = self.expr_in(node, scoped, at);
         self.depth -= 1;
         out
     }
 
-    fn expr_in(&mut self, node: &Node, scoped: &HashSet<String>) -> Node {
+    fn expr_in(&mut self, node: &Node, scoped: &HashSet<String>, at: At) -> Node {
+        let op = at.operand();
         match node {
             Node::TooDeep => {
                 self.cut_off(Issue::TooDeep);
                 Node::Null
             }
             Node::Ref(n) if scoped.contains(n) => node.clone(),
-            Node::Ref(n) => match self.resolve(n, Mode::Expr) {
+            Node::Ref(n) => match self.resolve(n, Mode::Expr(at)) {
                 Lowered::Node(n) => n,
                 Lowered::Value(v) => Node::of(v),
             },
@@ -283,34 +320,42 @@ impl<'a> Ctx<'a> {
                     self.report.push(&call.name, "", Issue::UnknownFunction);
                     return Node::Null;
                 }
-                if let Some(each) = self.lower_each(call, scoped) {
+                if let Some(each) = self.lower_each(call, scoped, at) {
                     return each;
                 }
                 if self.runtime_call(&call.name) {
                     return self.lower_call(call, scoped);
                 }
-                let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped)).collect();
+                let args: Vec<Node> = call.args.iter().map(|a| self.expr(a, scoped, at.args())).collect();
                 // A component's args are read by position too (`Eval::call`).
-                if self.lib.component(&call.name).is_some() {
+                if let Some(def) = self.lib.component(&call.name) {
+                    // `Eval::call` checks no args: one not reached yet is all a slot can tell.
+                    let unwritten = def.params.iter().skip(args.len()).any(|p| p.required && p.default.is_none());
+                    if at == At::Slot && unwritten {
+                        return Node::of(Value::Pending);
+                    }
                     return Node::Call(call.with(args, call.named.clone()));
                 }
                 let available = self.lib.components.keys().cloned().collect();
                 self.report.push(&call.name, "", Issue::UnknownComponent { available });
                 Node::Call(call.with(args, call.named.clone()))
             }
-            Node::List(items) => Node::List(items.iter().map(|i| self.expr(i, scoped)).collect()),
-            Node::Map(entries) => Node::Map(entries.iter().map(|(k, v)| (k.clone(), self.expr(v, scoped))).collect()),
-            Node::Bin(op, l, r) => Node::Bin(*op, Box::new(self.expr(l, scoped)), Box::new(self.expr(r, scoped))),
-            Node::Not(x) => Node::Not(Box::new(self.expr(x, scoped))),
-            Node::Neg(x) => Node::Neg(Box::new(self.expr(x, scoped))),
+            Node::List(items) => Node::List(items.iter().map(|i| self.expr(i, scoped, at)).collect()),
+            Node::Map(entries) => {
+                Node::Map(entries.iter().map(|(k, v)| (k.clone(), self.expr(v, scoped, at))).collect())
+            }
+            Node::Bin(o, l, r) => Node::Bin(*o, Box::new(self.expr(l, scoped, op)), Box::new(self.expr(r, scoped, op))),
+            Node::Not(x) => Node::Not(Box::new(self.expr(x, scoped, op))),
+            Node::Neg(x) => Node::Neg(Box::new(self.expr(x, scoped, op))),
+            // The branch taken fills the slot the condition sits in.
             Node::Cond(c, t, e) => Node::Cond(
-                Box::new(self.expr(c, scoped)),
-                Box::new(self.expr(t, scoped)),
-                Box::new(self.expr(e, scoped)),
+                Box::new(self.expr(c, scoped, op)),
+                Box::new(self.expr(t, scoped, at)),
+                Box::new(self.expr(e, scoped, at)),
             ),
-            Node::Member(o, f) => Node::Member(Box::new(self.expr(o, scoped)), f.clone()),
-            Node::Index(o, i) => Node::Index(Box::new(self.expr(o, scoped)), Box::new(self.expr(i, scoped))),
-            Node::Assign(t, v) => Node::Assign(t.clone(), Box::new(self.expr(v, scoped))),
+            Node::Member(o, f) => Node::Member(Box::new(self.expr(o, scoped, op)), f.clone()),
+            Node::Index(o, i) => Node::Index(Box::new(self.expr(o, scoped, op)), Box::new(self.expr(i, scoped, op))),
+            Node::Assign(t, v) => Node::Assign(t.clone(), Box::new(self.expr(v, scoped, At::Plain))),
             other => other.clone(),
         }
     }
@@ -376,7 +421,10 @@ impl<'a> Ctx<'a> {
                     v
                 }
             }
-            other => Value::Expr(Box::new(self.expr(other, &HashSet::new()))),
+            other => {
+                let at = if pending { At::Slot } else { At::Plain };
+                Value::Expr(Box::new(self.expr(other, &HashSet::new(), at)))
+            }
         }
     }
 
@@ -392,7 +440,8 @@ impl<'a> Ctx<'a> {
         }
         if self.runtime_call(name) {
             let empty = HashSet::new();
-            let node = match self.lower_each(call, &empty) {
+            let at = if pending { At::Slot } else { At::Plain };
+            let node = match self.lower_each(call, &empty, at) {
                 Some(each) => each,
                 None => self.lower_call(call, &empty),
             };

@@ -78,12 +78,18 @@ an item from its list, and drops a component whose required prop is such a refer
 page shifts as they arrive. This copy leaves a marker in place instead: `Value::Pending`.
 
 - **Where it appears:** only in a component's props, or in a list inside one (data lists and
-  objects included), never in state defaults, query args or expressions (an unresolved
-  reference there reads as null, as upstream).
+  objects included), however the component is produced: written directly, or built by an
+  expression (`cond ? FormControl(…) : …`, `$show && Card(…)`, an `@Each` template). The
+  branch a condition takes fills the slot the condition sits in. Never in state defaults,
+  query or function args, action args (`@ToAssistant` context) or computed values
+  (`"a" + x`, `@Count(xs)`, a condition's test): an unresolved reference there reads as null,
+  as upstream.
 - **What is pending:** a reference to a statement not written yet; and a component, written
   inline or as its own statement, that can't be built yet (a required arg the statement being
   streamed hasn't reached; while streaming, an invalid component is held the same way, since
-  only the end of the reply settles it). A required prop that is
+  only the end of the reply settles it). The evaluator checks no args of a component an
+  expression builds, so there only a required arg not written yet makes it pending. A
+  required prop that is
   pending doesn't drop its component, so a `Form` draws before its `Buttons` line arrives. A
   reference that is part of a cycle is not pending: more text won't resolve it.
 - **When:** only while the stream may still grow (`Stream::push(chunk, false, …)`). Once it
