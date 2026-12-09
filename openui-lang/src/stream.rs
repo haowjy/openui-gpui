@@ -133,8 +133,12 @@ impl Stream {
                 while peek < b.len() && matches!(b[peek], b' ' | b'\t' | b'\r' | b'\n') {
                     peek += 1;
                 }
-                let continues = peek < b.len() && (b[peek] == b'?' || (b[peek] == b':' && ternary > 0));
-                if !continues {
+                // A lone slash at the end may turn into a comment and disappear. Do not
+                // commit the preceding statement yet: a later line can continue its ternary.
+                if &b[peek..] == b"/" {
+                    break;
+                }
+                if b.get(peek) != Some(&b'?') {
                     let text = cleaned[start..i].to_string();
                     self.add(&text);
                     start = i + 1;
