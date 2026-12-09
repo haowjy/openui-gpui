@@ -366,7 +366,7 @@ impl<'a> Ctx<'a> {
             self.report.push(name, "", Issue::UnknownComponent { available });
             return Value::Null;
         };
-        let mut props = Map::new();
+        let mut props = Map::with_capacity(def.params.len());
         let mut drop = false;
         for (param, arg) in def.params.iter().zip(&call.args) {
             let value = self.value(arg);
