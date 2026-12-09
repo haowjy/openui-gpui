@@ -439,30 +439,36 @@ impl<'a> Ctx<'a> {
 /// is lowered is at most whether it is a root plus, for each reference to it, how many times the
 /// statement holding that reference is lowered. Counts stop at 2.
 fn reused<'a, 'r>(syms: &IndexMap<&'a str, &'a Node>, roots: impl IntoIterator<Item = &'r str>) -> HashSet<&'a str> {
-    let mut lowered: HashMap<&str, u8> = HashMap::new();
-    let mut resolved: HashMap<&'a str, u8> = HashMap::new();
+    let n = syms.len();
+    let (mut lowered, mut resolved) = (vec![0u8; n], vec![0u8; n]);
+    // Each statement's references, by index: found once, when it is first lowered.
+    let mut refs: Vec<Option<Vec<usize>>> = vec![None; n];
     // (statement, how many more times it is lowered), worked off a stack: chains can be long.
-    let mut work: Vec<(&str, u8)> = roots.into_iter().filter_map(|r| syms.get_key_value(r)).map(|(k, _)| (*k, 1)).collect();
-    while let Some((id, more)) = work.pop() {
-        let Some((&id, node)) = syms.get_key_value(id) else { continue };
-        let count = lowered.entry(id).or_default();
-        let next = (*count + more).min(2);
-        let more = next - *count;
-        *count = next;
+    let mut work: Vec<(usize, u8)> = roots.into_iter().filter_map(|r| syms.get_index_of(r)).map(|i| (i, 1)).collect();
+    while let Some((i, more)) = work.pop() {
+        let next = (lowered[i] + more).min(2);
+        let more = next - lowered[i];
+        lowered[i] = next;
         if more == 0 {
             continue;
         }
-        node.walk(&mut |n| {
-            if let Node::Ref(name) = n
-                && let Some((&name, _)) = syms.get_key_value(name.as_str())
-            {
-                let r = resolved.entry(name).or_default();
-                *r = (*r + more).min(2);
-                work.push((name, more));
-            }
+        let list = refs[i].get_or_insert_with(|| {
+            let mut out = Vec::new();
+            syms[i].walk(&mut |node| {
+                if let Node::Ref(name) = node
+                    && let Some(j) = syms.get_index_of(name.as_str())
+                {
+                    out.push(j);
+                }
+            });
+            out
         });
+        for &j in list.iter() {
+            resolved[j] = (resolved[j] + more).min(2);
+            work.push((j, more));
+        }
     }
-    resolved.into_iter().filter(|(_, n)| *n > 1).map(|(id, _)| id).collect()
+    syms.keys().zip(resolved).filter(|(_, r)| *r > 1).map(|(id, _)| *id).collect()
 }
 
 /// Whether a value still needs evaluating.
