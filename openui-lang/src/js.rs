@@ -189,17 +189,19 @@ pub fn to_number(v: &Value) -> f64 {
     }
 }
 
-/// `String(v)`: null is "null"; a list joins its elements with commas (null as "").
+/// `String(v)`: null is "null"; a list joins its elements with commas (null as ""). A pending
+/// value (not arrived yet) is "".
 pub fn to_string(v: &Value) -> String {
     match v {
         Value::Null => "null".into(),
+        Value::Pending => String::new(),
         Value::Bool(b) => b.to_string(),
         Value::Num(n) => number_to_string(*n),
         Value::Str(s) => s.clone(),
         Value::List(items) => items
             .iter()
             .map(|item| match item {
-                Value::Null => String::new(),
+                Value::Null | Value::Pending => String::new(),
                 item => to_string(item),
             })
             .collect::<Vec<_>>()

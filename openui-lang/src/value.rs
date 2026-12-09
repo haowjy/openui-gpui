@@ -23,11 +23,18 @@ pub enum Value {
     Plan(Plan),
     /// A two-way binding of a bindable prop to a `$name` (spec §5.2).
     Bind(String),
+    /// Not arrived yet: a component prop or list item refers to a statement the stream hasn't
+    /// written. Only while streaming; a complete program has none. A host draws a placeholder.
+    Pending,
 }
 
 impl Value {
     pub fn is_null(&self) -> bool {
         matches!(self, Value::Null)
+    }
+
+    pub fn is_pending(&self) -> bool {
+        matches!(self, Value::Pending)
     }
 
     /// A list, an object, a component, a plan or a binding: JS's `typeof … === "object"`.
@@ -60,11 +67,11 @@ impl Value {
     }
 
     /// As JSON, as `JSON.stringify` writes it: NaN and infinities are null; a component is its
-    /// type and props; an unevaluated expression is null.
+    /// type and props; an unevaluated expression or a pending value is null.
     pub fn to_json(&self) -> serde_json::Value {
         use serde_json::Value as J;
         match self {
-            Value::Null | Value::Expr(_) => J::Null,
+            Value::Null | Value::Expr(_) | Value::Pending => J::Null,
             Value::Bool(b) => J::Bool(*b),
             // Whole numbers as integers, as JSON.stringify writes them.
             Value::Num(n) if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 => J::from(*n as i64),

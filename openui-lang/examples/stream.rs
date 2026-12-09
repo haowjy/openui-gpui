@@ -53,6 +53,7 @@ fn element(e: &Element) -> String {
                     .iter()
                     .map(|i| match i {
                         Value::Element(c) => element(c),
+                        Value::Pending => "(pending)".into(),
                         other => other.to_json().to_string(),
                     })
                     .collect();

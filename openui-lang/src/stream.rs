@@ -126,7 +126,7 @@ impl Stream {
             if self.done_count == 0 {
                 return Parsed { incomplete: true, ..Parsed::default() };
             }
-            return build(self.done.clone(), false, self.done_count, lib, None);
+            return build(self.done.clone(), false, !complete, self.done_count, lib, None);
         }
         let (closed, incomplete) = auto_close(&pending);
         let list = statements(&closed);
@@ -134,7 +134,7 @@ impl Stream {
             if self.done_count == 0 {
                 return Parsed { incomplete, ..Parsed::default() };
             }
-            return build(self.done.clone(), incomplete, self.done_count, lib, None);
+            return build(self.done.clone(), incomplete, !complete, self.done_count, lib, None);
         }
         let n = list.len();
         let mut all = self.done.clone();
@@ -152,7 +152,7 @@ impl Stream {
         let partial =
             tail.filter(|t| pending.ends_with(t.as_str()) && !mentions(&pending[..pending.len() - t.len()], t));
         let partial = partial.map(|name| PartialRef { name, statements: pending_ids });
-        build(all, incomplete, self.done_count + n, lib, partial.as_ref())
+        build(all, incomplete, !complete, self.done_count + n, lib, partial.as_ref())
     }
 }
 

@@ -13,7 +13,7 @@ This is an unofficial implementation and is not affiliated with Thesys, the auth
 
 ## What it does
 
-- **Parses** a whole program, or one arriving in chunks. Every chunk gives a valid page, and the end result equals a whole parse.
+- **Parses** a whole program, or one arriving in chunks. Every chunk gives a valid page, with a pending marker where what it refers to hasn't arrived yet, and the end result equals a whole parse.
 - **Evaluates** a page into plain components with props, bindings and action plans that your renderer draws.
 - **Runs** a page: state, forms and their rules, queries, mutations and actions. The runtime never acts by itself. It hands back effects (fetch this, redraw, an action reached the host) and your app carries them out.
 - **Merges edits.** A model can send only the statements it changed.
@@ -48,7 +48,7 @@ let mut page = Runtime::new(lib.clone());
 
 // As the model's reply arrives:
 page.set_program(stream.push(chunk, is_last_chunk, &lib), true);
-let (tree, problems) = page.tree(); // draw `tree`
+let (tree, problems) = page.tree(); // draw `tree`; a placeholder for each Value::Pending
 
 // When the reply ends, queries run. Fetch, then hand the answer back:
 for effect in page.stream_ended() {
@@ -62,12 +62,36 @@ for effect in page.stream_ended() {
 The whole thing runs with `cargo run --example stream`:
 
 ```text
-after chunk 1: Stack(children: [Metric(label: "Open tickets", value: 0)])
+after chunk 1: Stack(children: [(pending), Metric(label: "Open tickets", value: 0)])
 after chunk 2: Stack(children: [Text(text: "Support", variant: "heading"), Metric(label: "Open tickets", value: 0)])
 after chunk 3: Stack(children: [Text(text: "Support", variant: "heading"), Metric(label: "Open tickets", value: 0)])
 fetch list_tickets
 with data: Stack(children: [Text(text: "Support", variant: "heading"), Metric(label: "Open tickets", value: 3)])
 ```
+
+## Pending values
+
+While a reply streams, a statement often refers to one written further down
+(`root = Stack([title, chart])` before `title = …`). Upstream lang-core (1.3.0 too) drops such
+an item from its list, and drops a component whose required prop is such a reference, so the
+page shifts as they arrive. This copy leaves a marker in place instead: `Value::Pending`.
+
+- **Where it appears:** only in a component's props, or in a list inside one (data lists and
+  objects included), never in state defaults, query args or expressions (an unresolved
+  reference there reads as null, as upstream).
+- **What is pending:** a reference to a statement not written yet; and a component, written
+  inline or as its own statement, that can't be built yet (a required arg the statement being
+  streamed hasn't reached; while streaming, an invalid component is held the same way, since
+  only the end of the reply settles it). A required prop that is
+  pending doesn't drop its component, so a `Form` draws before its `Buttons` line arrives. A
+  reference that is part of a cycle is not pending: more text won't resolve it.
+- **When:** only while the stream may still grow (`Stream::push(chunk, false, …)`). Once it
+  is complete (`push(…, true)`, or `parse`), every pending value goes back to what upstream
+  does: the item is dropped, the component missing a required prop is dropped. A finished page
+  never holds one, so the conformance suite is unchanged.
+- **What a host does:** draw a placeholder where it sits (one for a run of them in a column),
+  and treat a pending prop as absent when reading it. It is not null: `is_null()` is false,
+  `is_pending()` is true; `to_json` writes it as null; schema checks pass it.
 
 ## What your app does
 

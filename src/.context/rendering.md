@@ -64,14 +64,16 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `unwrap` a prop or index a list.
 - **Partial data draws what it has.** The parser closes unfinished strings, so
   `TextContent("Hel` arrives as text `"Hel"` and grows. Show it. Where a required prop has
-  nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. An element
-  missing a required prop entirely never reaches you: the parser drops it until it has one.
+  nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. A required
+  prop can be missing while streaming: when it refers to a statement not written yet, the prop
+  holds `Value::Pending` (openui-lang's README, "Pending values") and the element still reaches
+  you. `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder
+  for it. An element missing a required arg it hasn't written at all is still dropped.
 - **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
-  reply streams it holds a placeholder where a child the model has written a reference to
-  hasn't been defined yet (the parser drops such items without a hole, so `children` walks the
-  statement's source beside the evaluated list; inline elements have no source and just grow;
-  in a row each missing child gets its own share of the row, so siblings keep their width),
-  and one while a partial element has no children yet; `rcx.child(el, "prop")` one element;
+  reply streams it draws a placeholder for each pending item, a child the model has referred to
+  but not written yet (in a column a run of them shares one bar; in a row each gets its own
+  share of the row, so siblings keep their width), and one while a partial element has no
+  children yet; `rcx.child(el, "prop")` one element;
   `rcx.render(child_el, "slot")` a sub-element you picked out yourself. For a sub-element you
   draw yourself instead of dispatching (`TabItem` inside `Tabs`), wrap the work in
   `rcx.enter(item, "items.3", |rcx| ...)` so its children are keyed under it.

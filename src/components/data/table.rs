@@ -48,7 +48,8 @@ fn columns(el: &Element) -> Vec<Column<'_>> {
             let props = Props::of(col);
             let data = match col.props.get("data") {
                 Some(Value::List(items)) => items.as_slice(),
-                // A single value is a one-row column, as OpenUI's `asArray` reads it.
+                // A single value is a one-row column, as OpenUI's `asArray` reads it; pending
+                // data holds its first cell.
                 Some(v) if !v.is_null() => std::slice::from_ref(v),
                 _ => &[],
             };
@@ -187,6 +188,7 @@ fn cell(c: &Column, row: usize, rcx: &mut RenderCx) -> TableCell {
                 rcx.enter(c.el, &format!("columns.{}", c.index), |rcx| rcx.render(child, &format!("data.{row}")));
             cell.child(child)
         }
+        Some(Value::Pending) => cell.child(placeholder()),
         Some(v) if !v.is_null() => cell.child(div().truncate().child(js::to_string(v))),
         _ => cell,
     }

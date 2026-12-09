@@ -28,6 +28,11 @@ pub struct Ctx<'a> {
     pub unresolved: Vec<String>,
     /// Value statements not reached yet from the entry (orphans, once done).
     pub unreached: IndexSet<String>,
+    /// More text may arrive: a reference to a statement not written yet is pending, not absent.
+    streaming: bool,
+    /// How many component args are being lowered, around the current node: pending marks only
+    /// go where a renderer draws them, never into state defaults.
+    in_component: usize,
     visiting: HashSet<String>,
     /// A statement used many times is lowered once (and reports its errors once), with its size.
     memo: HashMap<(bool, String), (Lowered, usize)>,
@@ -37,13 +42,16 @@ pub struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
-    pub fn new(syms: &'a IndexMap<String, Node>, lib: &'a Library, partial: bool) -> Ctx<'a> {
+    /// `partial`: the text needed closing. `streaming`: the stream hasn't ended.
+    pub fn new(syms: &'a IndexMap<String, Node>, lib: &'a Library, partial: bool, streaming: bool) -> Ctx<'a> {
         Ctx {
             syms,
             lib,
             report: Report { errors: Vec::new(), current: None, partial },
             unresolved: Vec::new(),
             unreached: IndexSet::new(),
+            streaming,
+            in_component: 0,
             visiting: HashSet::new(),
             memo: HashMap::new(),
             depth: 0,
@@ -84,7 +92,12 @@ impl<'a> Ctx<'a> {
     fn resolve(&mut self, name: &str, expr: bool) -> Lowered {
         let Some(target) = self.syms.get(name).filter(|_| !self.visiting.contains(name)) else {
             self.unresolved.push(name.to_string());
-            return if expr { Lowered::Node(Node::Missing(name.to_string())) } else { Lowered::Value(Value::Null) };
+            if expr {
+                return Lowered::Node(Node::Missing(name.to_string()));
+            }
+            // A statement not written yet may still arrive; a cycle never resolves.
+            let pending = self.streaming && self.in_component > 0 && !self.syms.contains_key(name);
+            return Lowered::Value(if pending { Value::Pending } else { Value::Null });
         };
         self.unreached.shift_remove(name);
         if let Node::Call(c) = target
@@ -122,6 +135,26 @@ impl<'a> Ctx<'a> {
         });
         self.visiting.remove(name);
         out
+    }
+
+    /// While streaming, a component written as `node` (a call, or a reference to a component
+    /// statement) that lowered to nothing hasn't arrived yet: its statement or a required prop is
+    /// still to come. Inside a component it is pending rather than dropped.
+    fn unbuilt_component(&self, node: &Node) -> bool {
+        if !self.streaming || self.in_component == 0 {
+            return false;
+        }
+        let call = match node {
+            Node::Call(c) => c,
+            // A cycle never resolves.
+            Node::Ref(n) if self.visiting.contains(n) => return false,
+            Node::Ref(n) => match self.syms.get(n) {
+                Some(Node::Call(c)) => c,
+                _ => return false,
+            },
+            _ => return false,
+        };
+        !call.func && !self.runtime_call(&call.name)
     }
 
     fn runtime_call(&self, name: &str) -> bool {
@@ -319,8 +352,12 @@ impl<'a> Ctx<'a> {
                         continue;
                     }
                     let v = self.value(item);
-                    // A component that was dropped, or an unresolved reference, leaves no hole.
+                    // A component that was dropped, or an unresolved reference, leaves no hole;
+                    // while streaming, one that may still arrive keeps its place as pending.
                     if v.is_null() && matches!(item, Node::Call(_) | Node::Ref(_)) {
+                        if self.unbuilt_component(item) {
+                            out.push(Value::Pending);
+                        }
                         continue;
                     }
                     out.push(v);
@@ -358,8 +395,12 @@ impl<'a> Ctx<'a> {
         };
         let mut props = Map::new();
         let mut drop = false;
+        self.in_component += 1;
         for (param, arg) in def.params.iter().zip(&call.args) {
-            let value = self.value(arg);
+            let mut value = self.value(arg);
+            if value.is_null() && self.unbuilt_component(arg) {
+                value = Value::Pending;
+            }
             props.insert(param.name.clone(), value.clone());
             let Some(schema) = &param.schema else { continue };
             match check(&value, schema, name, &format!("/{}", param.name), self.lib, &mut self.report) {
@@ -378,6 +419,7 @@ impl<'a> Ctx<'a> {
                 },
             }
         }
+        self.in_component -= 1;
         if call.args.len() > def.params.len() {
             self.report.push(name, "", Issue::ExcessArgs { declared: def.params.len(), got: call.args.len() });
         }
