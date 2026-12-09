@@ -11,12 +11,13 @@ the reply (`Stream::push`), hands the program to the runtime, and recomputes the
 view re-renders every frame while they show. Those frames come from the animations themselves
 (`window.request_animation_frame` notifies the view), not from chunks.
 
-What a frame is drawn from is kept together in `view::Drawn`: the tree, streaming, whether a
-query fetches, the problems, `$state` and form fields (controls and bindings read them outside
-the tree), and the newest statement (its section's header pulses). A redraw that leaves all of
-that equal notifies nothing, so a chunk that changes nothing visible (whitespace, a comment, a
-statement nothing refers to yet) costs no layout or paint: about a fifth of all chunks over the
-fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
+What a frame is drawn from is kept together in `view::Drawn`: the tree (`Option<Arc<Element>>`,
+with static subtrees shared across evaluations), streaming, whether a query fetches, the problems,
+`$state` and form fields (controls and bindings read them outside the tree), and the newest
+statement (its section's header pulses). A redraw that leaves all of that equal notifies nothing
+(with `Drawn`'s equality short-circuiting on `Arc::ptr_eq` for shared static subtrees), so a chunk
+that changes nothing visible (whitespace, a comment, a statement nothing refers to yet) costs no
+layout or paint: about a fifth of all chunks over the fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
 it alone won't show. While streaming, a chunk that leaves no root (a line that a following `?`
 turns into an unfinished ternary) keeps the last tree on screen instead of flashing blank;
 `finish`, `stop` and `reset` show the real state. `render` walks that tree through the `Registry`

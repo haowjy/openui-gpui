@@ -50,7 +50,7 @@ let mut page = Runtime::new(lib.clone());
 
 // As the model's reply arrives:
 page.set_program(stream.push(chunk, false, &lib), Reply::Streaming);
-let (tree, problems) = page.tree(); // draw `tree`; a placeholder for each Value::Pending
+let (tree, problems) = page.tree(); // Option<Arc<Element>> (static subtrees shared); placeholder for Value::Pending
 
 // When the reply ends, queries run. Fetch, then hand the answer back:
 for effect in page.set_program(stream.push("", true, &lib), Reply::Ended) {

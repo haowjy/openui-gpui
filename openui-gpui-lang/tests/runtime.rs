@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
-use openui_gpui_lang::value::{Element, Map, Value};
+use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
-use serde_json::json;
 
 const PROGRAM: &str = r#"root = Stack([Metric("Failed", @Count(@Filter(runs.rows, "state", "==", "failed"))), Input("q", "Filter", $q)])
 $q = "all"
@@ -20,7 +19,7 @@ fn library() -> Library {
 fn stat(rt: &Runtime) -> Value {
     let (tree, problems) = rt.tree();
     assert!(problems.is_empty(), "{problems:?}");
-    let tree: Element = tree.unwrap();
+    let tree = tree.unwrap();
     let Value::List(children) = &tree.props["children"] else { panic!() };
     let Value::Element(stat) = &children[0] else { panic!() };
     stat.props["value"].clone()
@@ -86,7 +85,9 @@ fn a_stale_answer_is_dropped_and_refresh_is_floored() {
 
 #[test]
 fn finished_statement_schema_problems_appear_while_streaming() {
-    let spec = json!({
+    // Raw JSON string (not `serde_json::json!`) so property order is preserved even when
+    // `openui-gpui-lang` is tested standalone without `serde_json/preserve_order`.
+    let spec = r##"{
         "id": "partial-report", "version": "1.0.0", "root": "Stack",
         "schema": {
             "properties": {
@@ -126,8 +127,8 @@ fn finished_statement_schema_problems_appear_while_streaming() {
             "Tag": {"signature": "Tag(text: string, color?: string)", "description": "A tag"},
             "Chart": {"signature": "Chart(config: object)", "description": "A chart"}
         }
-    });
-    let lib = Library::from_text(&spec.to_string()).unwrap();
+    }"##;
+    let lib = Library::from_text(spec).unwrap();
 
     // 1. Enum and required-key problems in finished statements appear immediately even while a
     //    later statement ends mid-string; the open statement's own enum stays held.
@@ -175,4 +176,39 @@ fn finished_statement_schema_problems_appear_while_streaming() {
     assert!(p.errors.is_empty(), "ref to open statement should wait: {:?}", p.errors);
     let p = s.push("een\"\n", true, &lib);
     assert!(p.errors.is_empty(), "{:?}", p.errors);
+}
+
+#[test]
+fn static_actions_share_subtrees_without_affecting_state_or_schema() {
+    let lib = Arc::new(library());
+
+    // Static built-in action props fold to `Value::Plan` so their enclosing subtree stays static
+    // and `Runtime::tree()` reuses the same `Arc<Element>` across evaluations.
+    let prog = r#"root = Stack([btn, Metric("Count", $n)])
+btn = Button("Go", Action([@ToAssistant("hi"), @Set($n, $n + 1)]))
+$n = 1
+$bad_state = @ToAssistant("ignored")
+$bad_list = [@Set($n, 2)]"#;
+    let parsed = parse(prog, &lib);
+    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    assert_eq!(parsed.state["$bad_state"], Value::Null, "actions in state defaults stay null");
+    assert_eq!(parsed.state["$bad_list"], Value::List(vec![Value::Null]));
+
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parsed, Reply::Ended);
+    let (t1, e1) = rt.tree();
+    assert!(e1.is_empty(), "{e1:?}");
+    rt.write("$n", Value::Num(2.0));
+    let (t2, e2) = rt.tree();
+    assert!(e2.is_empty(), "{e2:?}");
+    let Value::List(c1) = &t1.unwrap().props["children"] else { panic!() };
+    let Value::List(c2) = &t2.unwrap().props["children"] else { panic!() };
+    let (Value::Element(b1), Value::Element(b2)) = (&c1[0], &c2[0]) else { panic!() };
+    assert!(!b1.dynamic);
+    assert!(Arc::ptr_eq(b1, b2), "static button subtree should be shared across evaluations");
+
+    // A static action in a non-action prop matches a dynamic action during parse-time schema checks.
+    let p_static = parse(r#"root = Stack([Metric(@ToAssistant("hi"), 1)])"#, &lib);
+    let p_dynamic = parse("root = Stack([Metric(@ToAssistant($x), 1)])\n$x = \"hi\"", &lib);
+    assert_eq!(p_static.errors.len(), p_dynamic.errors.len(), "{:?} vs {:?}", p_static.errors, p_dynamic.errors);
 }
