@@ -1,18 +1,21 @@
 //! Drives a form in a real window the way a person would, while the reply is still streaming:
 //! focuses the first field, types into it as more of the reply arrives, then leaves a field
-//! invalid and submits. Prints what it checked and exits non-zero on the first failure.
+//! invalid and submits. Prints what it checked and fails on the first check that does not hold.
+//!
+//! It opens a window on the desktop, so it is ignored by default:
 //!
 //! ```sh
-//! cargo run --example drive_form
+//! cargo test --test drive_form -- --ignored --nocapture
 //! ```
 //!
 //! The headless harness can't type; this is how input handling, focus and validation are
 //! exercised on the real platform window.
 
-#[path = "common/mod.rs"]
+#[path = "../examples/common/mod.rs"]
 mod common;
 
 use std::cell::RefCell;
+use std::io::Write as _;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -64,8 +67,12 @@ async fn press_tab(window: WindowHandle<Root>, cx: &mut AsyncApp) {
 }
 
 fn check(ok: bool, what: &str) {
-    println!("{} {what}", if ok { "ok  " } else { "FAIL" });
-    if !ok {
+    if ok {
+        println!("ok   {what}");
+    } else {
+        // Exits rather than panics: a panic unwinds through the platform's event loop and dies
+        // on a segfault. Written to stderr directly, which the test harness does not capture.
+        let _ = writeln!(std::io::stderr(), "FAIL {what}");
         std::process::exit(1);
     }
 }
@@ -178,7 +185,9 @@ async fn script(
     cx.update(|cx| cx.quit());
 }
 
-fn main() {
+#[test]
+#[ignore = "opens a real window"]
+fn drive_a_form_in_a_real_window() {
     gpui_platform::application().with_assets(openui_gpui::Assets).run(|cx: &mut App| {
         gpui_component::init(cx);
         let events = Rc::new(RefCell::new(Vec::new()));
