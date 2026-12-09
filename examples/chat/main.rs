@@ -23,16 +23,16 @@ use futures::{
     future::{self, Either},
 };
 use gpui::{
-    App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TaskExt as _, Window,
-    WindowBounds, WindowOptions, div, prelude::FluentBuilder as _, px, size,
+    App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _,
+    Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TaskExt as _,
+    Window, WindowBounds, WindowOptions, div, prelude::FluentBuilder as _, px, size,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Root, Sizable as _, StyledExt as _,
     bubble::{Bubble, BubbleVariant},
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{Input, InputEvent, InputState},
+    input::{InputEvent, Textarea, TextareaState},
     message::MessageAlignment,
     spinner::Spinner,
     text::TextView,
@@ -58,7 +58,7 @@ const SUGGESTIONS: [&str; 4] = [
 struct Chat {
     /// `None`: no key or endpoint configured; the window shows the setup instead.
     endpoint: Option<Endpoint>,
-    input: Entity<InputState>,
+    input: Entity<TextareaState>,
     turns: Vec<Turn>,
     /// Reads the streaming reply; dropping it stops the reply.
     reading: Option<Task<()>>,
@@ -102,17 +102,18 @@ enum TurnState {
 impl Chat {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Chat {
         let endpoint = Endpoint::from_env();
-        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Ask for a page…"));
-        let input_events = cx.subscribe_in(&input, window, |chat, input, event: &InputEvent, window, cx| {
-            if let InputEvent::PressEnter { .. } = event {
-                let text = input.read(cx).value().trim().to_string();
-                if !text.is_empty() && !chat.is_streaming() {
-                    input.update(cx, |input, cx| input.set_value("", window, cx));
-                    chat.send(text.clone(), text, cx);
-                }
-            }
+        // Enter sends; Shift+Enter breaks the line. One line tall when empty, up to six, then it scrolls.
+        let input = cx.new(|cx| {
+            TextareaState::new(window, cx).auto_grow(1, 6).submit_on_enter(true).placeholder("Ask for a page…")
         });
-        input.update(cx, |input, cx| input.focus(window, cx));
+        let input_events = cx.subscribe_in(&input, window, |chat, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { shift: false, .. } => chat.submit(window, cx),
+            // Send's enabled state follows the text, and the card's border follows focus.
+            _ => cx.notify(),
+        });
+        if endpoint.is_some() {
+            input.update(cx, |input, cx| input.focus(window, cx));
+        }
         Chat {
             endpoint,
             input,
@@ -125,6 +126,23 @@ impl Chat {
 
     fn is_streaming(&self) -> bool {
         self.reading.is_some()
+    }
+
+    /// The composer's text, if there is any to send.
+    fn draft(&self, cx: &App) -> Option<String> {
+        let text = self.input.read(cx).value().trim().to_string();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Sends what the composer holds and clears it; while a reply streams, the text waits.
+    fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.endpoint.is_none() || self.is_streaming() {
+            return;
+        }
+        if let Some(text) = self.draft(cx) {
+            self.input.update(cx, |input, cx| input.set_value("", window, cx));
+            self.send(text.clone(), text, cx);
+        }
     }
 
     /// Sends a new user turn (`sent` to the model, `asked` on screen) and streams the reply.
@@ -344,7 +362,7 @@ fn action_message(event: &ActionEvent) -> String {
 }
 
 impl Render for Chat {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match (&self.endpoint, self.turns.is_empty()) {
             (None, _) => setup(cx).into_any_element(),
             (Some(_), true) => self.suggestions(cx).into_any_element(),
@@ -360,7 +378,6 @@ impl Render for Chat {
         };
 
         let theme = cx.theme();
-        let streaming = self.is_streaming();
         let header = h_flex()
             .px_4()
             .py_2()
@@ -368,9 +385,6 @@ impl Render for Chat {
             .border_b_1()
             .border_color(theme.border)
             .child(div().font_semibold().child("OpenUI chat"))
-            .children(self.endpoint.as_ref().map(|e| {
-                div().text_sm().text_color(theme.muted_foreground).child(format!("{} · {}", e.model, e.host()))
-            }))
             .child(div().flex_1())
             .when(!self.turns.is_empty(), |header| {
                 header.child(
@@ -383,43 +397,82 @@ impl Render for Chat {
                 )
             });
 
-        let composer = h_flex()
-            .w_full()
-            .max_w(px(960.))
-            .mx_auto()
-            .px_6()
-            .py_3()
-            .gap_2()
-            .child(Input::new(&self.input).disabled(self.endpoint.is_none()).flex_1())
-            .child(if streaming {
-                Button::new("stop")
-                    .label("Stop")
-                    .icon(IconName::CircleX)
-                    .outline()
-                    .on_click(cx.listener(|chat, _, _, cx| chat.stop(cx)))
-            } else {
-                Button::new("send").label("Send").primary().disabled(self.endpoint.is_none()).on_click(cx.listener(
-                    |chat, _, window, cx| {
-                        let text = chat.input.read(cx).value().trim().to_string();
-                        if !text.is_empty() {
-                            chat.input.update(cx, |input, cx| input.set_value("", window, cx));
-                            chat.send(text.clone(), text, cx);
-                        }
-                    },
-                ))
-            });
-
         v_flex()
             .size_full()
             .bg(theme.background)
             .text_color(theme.foreground)
             .child(header)
             .child(div().id("transcript").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(body))
-            .child(div().border_t_1().border_color(theme.border).child(composer))
+            .child(self.composer(window, cx))
     }
 }
 
 impl Chat {
+    /// A card floating over the bottom of the window: the text, then a row with where the
+    /// request goes and the one button, Send or, while a reply streams, Stop.
+    fn composer(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let focused = self.input.read(cx).focus_handle(cx).is_focused(window);
+        let info = match &self.endpoint {
+            Some(e) => format!("{} · {}", e.model, e.host()),
+            None => "No endpoint set".to_string(),
+        };
+        let button = if self.is_streaming() {
+            // A filled square, as in a media player: the reply stops where it got to.
+            Button::new("stop")
+                .primary()
+                .rounded(px(16.))
+                .tooltip("Stop")
+                .child(div().size(px(10.)).rounded(px(2.)).bg(theme.primary_foreground))
+                .on_click(cx.listener(|chat, _, _, cx| chat.stop(cx)))
+        } else {
+            Button::new("send")
+                .primary()
+                .rounded(px(8.))
+                .icon(IconName::ArrowUp)
+                .tooltip("Send")
+                .disabled(self.endpoint.is_none() || self.draft(cx).is_none())
+                .on_click(cx.listener(|chat, _, window, cx| chat.submit(window, cx)))
+        };
+        div().w_full().max_w(px(960.)).mx_auto().px_6().pt_2().pb_5().child(
+            v_flex()
+                .px_3()
+                .py_2()
+                .gap_1()
+                .rounded_xl()
+                .border_1()
+                .border_color(if focused { theme.ring } else { theme.border })
+                // White on a light page; on a dark one, a step lighter than the page.
+                .bg(if theme.mode.is_dark() { theme.secondary } else { theme.background })
+                .shadow_xs()
+                .child(Textarea::new(&self.input).appearance(false).disabled(self.endpoint.is_none()))
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .child(
+                            h_flex()
+                                .flex_1()
+                                .min_w_0()
+                                // Lines up with the text above: the textarea's own inset.
+                                .pl(px(10.))
+                                .gap_2()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(div().truncate().child(info))
+                                .when(self.endpoint.is_some(), |row| {
+                                    row.child(
+                                        div()
+                                            .truncate()
+                                            .text_color(theme.muted_foreground.opacity(0.7))
+                                            .child("Enter to send · Shift+Enter for newline"),
+                                    )
+                                }),
+                        )
+                        .child(button),
+                ),
+        )
+    }
+
     fn suggestions(&self, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .w_full()
