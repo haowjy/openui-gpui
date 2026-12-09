@@ -134,12 +134,14 @@ pub fn parse(input: &str, lib: &Library) -> Parsed {
     if list.is_empty() {
         return empty(incomplete);
     }
+    // Auto-closing only closes the last statement.
+    let open = list.last().filter(|_| incomplete).map(|s| s.id().to_string());
     let mut map = IndexMap::new();
     for s in list {
         insert(&mut map, s);
     }
     let count = map.len();
-    build(map, incomplete, false, count, lib, None)
+    build(map, incomplete, open.as_deref(), false, count, lib, None)
 }
 
 /// A `$name` at the very end of streamed text that may still grow, and the statements it is in.
@@ -255,11 +257,12 @@ fn component_call(node: Option<&Node>) -> Option<&str> {
 }
 
 /// Builds the result from the statements (spec §2.2–2.4). `incomplete`: the text needed
-/// closing; `streaming`: more text may arrive, so references to statements not written yet are
+/// closing; `open`: the statement in `map` that did, whose elements are partial; `streaming`: more text may arrive, so references to statements not written yet are
 /// [`Value::Pending`].
 pub fn build(
     map: IndexMap<String, Arc<Statement>>,
     incomplete: bool,
+    open: Option<&str>,
     streaming: bool,
     count: usize,
     lib: &Library,
@@ -275,7 +278,7 @@ pub fn build(
             .map(|s| (s.id().to_string(), true))
     };
     let syms: IndexMap<&str, &Node> = map.iter().map(|(id, s)| (id.as_str(), s.expr())).collect();
-    let mut ctx = Ctx::new(&syms, lib, incomplete);
+    let mut ctx = Ctx::new(&syms, lib, incomplete, open);
     // Lowered below without a reference: the entry, and state, queries and mutations.
     let direct = map.iter().filter(|(_, s)| !matches!(&***s, Statement::Value { .. })).map(|(id, _)| id.as_str());
     ctx.roots(entry.iter().map(|e| e.0.as_str()).chain(direct));

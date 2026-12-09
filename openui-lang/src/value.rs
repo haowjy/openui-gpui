@@ -96,7 +96,8 @@ pub struct Element {
     pub props: Map,
     /// The statement it was written as, when it has one.
     pub statement: Option<String>,
-    /// Parsed from a text that needed closing (still streaming).
+    /// Written in the statement whose text needed closing (still streaming), not in a
+    /// finished statement it refers to.
     pub partial: bool,
     /// Some prop needs evaluating.
     pub dynamic: bool,
