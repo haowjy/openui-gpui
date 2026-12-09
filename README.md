@@ -44,15 +44,19 @@ for a library of your own ([Your own components](#your-own-components)).
   bindings, `Query`/`Mutation` with your data tools, actions (`@Set`, `@Run`,
   `@ToAssistant`, `@OpenUrl`), form rules, and edit replies that change only some statements.
 
-## Run it
+## Requirements
 
-You need a recent stable Rust (tested with 1.100). On Linux, GPUI links against these system libraries:
+A recent stable Rust (tested with 1.100). On Linux, anything built with GPUI links against
+these system libraries, so install them once to run the demo or to build your own app on
+this crate:
 
 ```sh
 sudo apt install libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libwayland-dev
 ```
 
 macOS needs nothing extra. Windows is untested.
+
+## Try the demo
 
 ```sh
 git clone https://github.com/haowjy/openui-gpui && cd openui-gpui
@@ -79,21 +83,11 @@ builds the prompt itself and corrects the reply against the library while it str
 endpoints get the full `SYSTEM_PROMPT`. `OPENUI_PROMPT=full` sends the full prompt to the
 Gateway too.
 
-### Other commands
-
-```sh
-cargo test                                  # streams every fixture through the renderer (~20 s)
-cargo test --release -- --ignored           # the same, one character at a time (opens one window)
-cargo run -p openui-gpui-lang --release --example bench  # parse + evaluate cost per streamed fixture
-cargo run -p snapshot -- agent-control      # renders a fixture mid-stream to snapshots/out/*.png
-cargo run --example coverage                # prints the coverage table below
-```
-
 ## Use it in your app
 
 ```toml
 [dependencies]
-openui-gpui = { git = "https://github.com/haowjy/openui-gpui" }
+openui-gpui = "0.1"
 gpui = { package = "gpui-pre", version = "=0.3.16" }   # the GPUI gpui-component 0.13 builds on
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-component = "0.13"
@@ -187,6 +181,18 @@ props, variants and interactions as in OpenUI's React renderer, not a placeholde
 | Data Display | `TagBlock`, `Tag`, `Icon`, `EntityList`, `ListBlock`, `ListItem` | 6/6 |
 | Cards | `SnippetCardBlock`, `SnippetCardItem`, `OverviewCardBlock`, `OverviewCardItem`, `ContextCardBlock`, `ContextCardItem`, `CompositeCardBlock`, `CompositeCardItem`, `VisualCardBlock`, `VisualCardItem`, `Text`, `BoldText`, `IconText`, `ImageText`, `ImageTextLarge`, `MetricIndicatorInline`, `MetricIndicatorWithStrikethrough` | 17/17 |
 <!-- /coverage -->
+
+## Develop
+
+Working on the crate itself, from a clone:
+
+```sh
+cargo test                                  # streams every fixture through the renderer (~20 s)
+cargo test --release -- --ignored           # the same, one character at a time (opens one window)
+cargo run -p openui-gpui-lang --release --example bench  # parse + evaluate cost per streamed fixture
+cargo run -p snapshot -- agent-control      # renders a fixture mid-stream to snapshots/out/*.png
+cargo run --example coverage                # prints the Spec coverage table above
+```
 
 ## Licence
 
