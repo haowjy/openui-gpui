@@ -479,9 +479,6 @@ impl<'a> Ctx<'a> {
                 Some(each) => each,
                 None => self.lower_call(call, &empty),
             };
-            if let Some(plan) = static_action(&node, self.lib) {
-                return Value::Plan(plan);
-            }
             return Value::Expr(Box::new(node));
         }
         let lib = self.lib;
@@ -506,6 +503,15 @@ impl<'a> Ctx<'a> {
                 .as_ref()
                 .map(|s| check(&value, s, name, &format!("/{}", param.name), lib, &mut self.report));
             self.report.partial = prev_partial;
+            // Fold static built-in actions after schema checks so they match dynamic `Value::Expr`
+            // during validation and never leak `Value::Plan` into state defaults.
+            let value = match value {
+                Value::Expr(node) => match static_action(&node, lib) {
+                    Some(plan) => Value::Plan(plan),
+                    None => Value::Expr(node),
+                },
+                other => other,
+            };
             props.insert(param.name.clone(), value);
             let Some(checked) = checked else { continue };
             match checked {
