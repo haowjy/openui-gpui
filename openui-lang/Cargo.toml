@@ -8,6 +8,8 @@ repository = "https://github.com/wenod/openui-lang"
 readme = "README.md"
 keywords = ["openui", "generative-ui", "llm", "parser", "ui"]
 categories = ["parser-implementations", "gui"]
+# Vendored into openui-gpui and changed there; not published from this tree.
+publish = false
 
 # A port of OpenUI's `@openuidev/lang-core` (MIT, Copyright Thesys Inc.): its licence is
 # LICENSE-openui. No UI toolkit, no async, no C code.

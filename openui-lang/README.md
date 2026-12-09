@@ -1,5 +1,10 @@
 # openui-lang
 
+> **Vendored copy.** This is [wenod/openui-lang](https://github.com/wenod/openui-lang) 0.1.1
+> (MIT), imported with its history into openui-gpui and changed here for the renderer:
+> faster streaming, pending slots for unresolved references, and stop versus finish. The
+> licences in this directory still apply. Changes meant for upstream go there as PRs.
+
 [OpenUI Lang](https://github.com/thesysdev/openui) in Rust. OpenUI Lang is the compact language a model writes to describe a user interface. This crate reads it, checks it and runs it without any UI, so a native app, a game engine, a terminal or a server can draw or check what a model wrote.
 
 It is a port of OpenUI's own `@openuidev/lang-core`, and it passes the full upstream conformance suite.

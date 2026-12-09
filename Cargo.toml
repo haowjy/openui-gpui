@@ -11,7 +11,7 @@ categories = ["gui"]
 include = ["src/**", "assets/**", "fixtures/**", "examples/**", "tests/**", "README.md", "LICENSE"]
 
 [dependencies]
-openui-lang = "0.1.1"
+openui-lang = { path = "openui-lang", version = "0.1.1" }
 # gpui-component 0.13 is built on the `gpui-pre` fork of GPUI, not crates.io `gpui` 0.2.
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-component = "0.13.0"
@@ -33,4 +33,4 @@ futures = "0.3"
 anyhow = "1"
 
 [workspace]
-members = ["snapshot"]
+members = ["snapshot", "openui-lang"]
