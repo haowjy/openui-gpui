@@ -50,7 +50,7 @@ impl EventEmitter<Event> for OpenUiView {}
 /// (whitespace, a comment, a statement nothing refers to yet) needs no new frame.
 #[derive(Default, PartialEq)]
 struct Drawn {
-    /// The evaluated tree.
+    /// The evaluated tree; while streaming, the last one there was.
     tree: Option<Element>,
     streaming: bool,
     /// Some query is fetching (`RenderCx::loading`).
@@ -203,7 +203,13 @@ impl OpenUiView {
             }
         }
         if redraw {
-            let drawn = Drawn::of(&self.runtime, streaming);
+            let mut drawn = Drawn::of(&self.runtime, streaming);
+            // A chunk can leave a streaming page with no root for a moment (a statement that
+            // reads differently once the next line arrives): keep drawing the last one rather
+            // than flashing blank. Once the reply ends or stops, its real state shows.
+            if streaming && drawn.tree.is_none() {
+                drawn.tree = self.drawn.tree.clone();
+            }
             if drawn != self.drawn {
                 self.drawn = drawn;
                 cx.notify();

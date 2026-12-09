@@ -17,7 +17,9 @@ the tree), and the newest statement (its section's header pulses). A redraw that
 that equal notifies nothing, so a chunk that changes nothing visible (whitespace, a comment, a
 statement nothing refers to yet) costs no layout or paint: about a fifth of all chunks over the
 fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
-it alone won't show. `render` walks that tree through the `Registry`
+it alone won't show. While streaming, a chunk that leaves no root (a line that a following `?`
+turns into an unfinished ternary) keeps the last tree on screen instead of flashing blank;
+`finish`, `stop` and `reset` show the real state. `render` walks that tree through the `Registry`
 (`src/render.rs`): component name → `Fn(&Element, &mut RenderCx) -> AnyElement`.
 
 `finish` ends the reply (`Reply::Ended`: queries run); `stop` cuts it short (`Reply::Stopped`:
