@@ -17,7 +17,9 @@
      running the examples. Write it in their terms. Start each line with
      Added:, Changed:, Fixed: or Removed:, at most 300 characters. A refactor,
      test, documentation or tooling change nobody can notice says "None." and
-     why. These lines become the release notes. -->
+     why. These lines become the release notes; the PR's release:* label
+     (release:patch, release:minor, release:major) decides whether merging
+     cuts a release (no label or release:skip waits for the next one). -->
 
 - Fixed: <what renders or behaves correctly now that was broken before>
 

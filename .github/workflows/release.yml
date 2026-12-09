@@ -1,0 +1,339 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump (patch, minor, or major)"
+        required: true
+        type: choice
+        default: patch
+        options:
+          - patch
+          - minor
+          - major
+      dry_run:
+        description: "Run checks and preview version + notes without pushing, tagging, or publishing"
+        required: false
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (!startsWith(github.event.head_commit.message, 'release: v') &&
+       !contains(github.event.head_commit.message, 'release:skip'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+      id-token: write
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          token: ${{ github.token }}
+
+      - name: Anchor on current main
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TRIGGER_SHA: ${{ github.sha }}
+        run: |
+          git fetch origin main --force
+          git fetch --tags --force
+          git checkout -B main origin/main
+
+          if [[ "${EVENT_NAME}" == "push" ]]; then
+            if ! git merge-base --is-ancestor "${TRIGGER_SHA}" HEAD; then
+              echo "::error::Trigger commit ${TRIGGER_SHA} is not an ancestor of origin/main."
+              exit 1
+            fi
+          fi
+
+      - name: Resolve release intent
+        id: intent
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          TRIGGER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+            echo "dry_run=${DRY_RUN_INPUT:-false}" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          pr_json="$(python3 scripts/release.py resolve-pr "${TRIGGER_SHA}")"
+          if [[ "${pr_json}" == "null" ]]; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No merged PR matches ${TRIGGER_SHA}; skipping release."
+            exit 0
+          fi
+
+          pr_number="$(jq -r '.number' <<<"${pr_json}")"
+          labels="$(jq -r '.labels[]?' <<<"${pr_json}")"
+
+          if grep -qx 'release:skip' <<<"${labels}"; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PR #${pr_number} is labelled release:skip; skipping release."
+            exit 0
+          fi
+
+          if ! grep -qxE 'release:(patch|minor|major)' <<<"${labels}"; then
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::PR #${pr_number} has no release:patch/minor/major label; skipping release."
+            exit 0
+          fi
+
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          echo "::notice::Releasing for PR #${pr_number}."
+
+      - name: Check if trigger is already released
+        id: guard
+        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        env:
+          TRIGGER_SHA: ${{ github.sha }}
+        run: |
+          release_commit=""
+          release_tag=""
+
+          while IFS=$'\t' read -r sha subject; do
+            if [[ "${subject}" =~ ^release:\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+              if git show -s --format=%B "${sha}" | grep -Fxq "Release-Trigger: ${TRIGGER_SHA}"; then
+                release_commit="${sha}"
+                release_tag="${BASH_REMATCH[1]}"
+                break
+              fi
+            fi
+          done < <(git log --first-parent --format=$'%H\t%s' main)
+
+          if [[ -z "${release_commit}" ]]; then
+            newest_release="$(git log --first-parent -1 --format=$'%H\t%s' --grep='^release: v' main || true)"
+            if [[ -n "${newest_release}" ]]; then
+              IFS=$'\t' read -r sha subject <<<"${newest_release}"
+              if [[ "${subject}" =~ ^release:\ (v[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
+                 && git merge-base --is-ancestor "${TRIGGER_SHA}" "${sha}"; then
+                release_commit="${sha}"
+                release_tag="${BASH_REMATCH[1]}"
+              fi
+            fi
+          fi
+
+          if [[ -n "${release_commit}" ]]; then
+            echo "already_committed=true" >> "$GITHUB_OUTPUT"
+            echo "release_commit=${release_commit}" >> "$GITHUB_OUTPUT"
+            echo "tag=${release_tag}" >> "$GITHUB_OUTPUT"
+            echo "version=${release_tag#v}" >> "$GITHUB_OUTPUT"
+            echo "::notice::Trigger ${TRIGGER_SHA} already has release commit ${release_commit} (${release_tag}); resuming from tag/publish."
+          else
+            echo "already_committed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Linux dependencies
+        if: steps.intent.outputs.should_release == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxcb1-dev libxkbcommon-dev libxkbcommon-x11-dev libfontconfig-dev libwayland-dev
+
+      - name: Set up Rust toolchain
+        if: steps.intent.outputs.should_release == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo build
+        if: steps.intent.outputs.should_release == 'true'
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run checks
+        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed != 'true'
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
+      - name: Bump, render changelog, commit and tag
+        id: prepare
+        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ steps.intent.outputs.dry_run }}
+          TRIGGER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          release_date="$(date -u +%Y-%m-%d)"
+          prs_json="${RUNNER_TEMP}/prs.json"
+          notes_preview="${RUNNER_TEMP}/notes-preview.md"
+
+          prepare_release() {
+            if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+              python3 scripts/release.py collect-prs --out "${prs_json}"
+              VERSION="$(python3 scripts/release.py next-version --bump "${MANUAL_BUMP}")"
+            else
+              python3 scripts/release.py collect-prs --out "${prs_json}" --trigger-sha "${TRIGGER_SHA}"
+              VERSION="$(python3 scripts/release.py next-version --prs-json "${prs_json}")"
+            fi
+
+            python3 scripts/release.py bump --version "${VERSION}"
+            if [[ "${DRY_RUN}" == "true" ]]; then
+              python3 scripts/release.py changelog \
+                --prs-json "${prs_json}" --version "${VERSION}" --date "${release_date}" \
+                --dry-run > "${notes_preview}"
+            else
+              python3 scripts/release.py changelog \
+                --prs-json "${prs_json}" --version "${VERSION}" --date "${release_date}" \
+                > "${notes_preview}"
+            fi
+          }
+
+          prepare_release
+
+          if [[ "${DRY_RUN}" == "true" ]]; then
+            echo "=== Dry run: v${VERSION} ==="
+            cat "${notes_preview}"
+            echo ""
+            echo "=== Cargo diff ==="
+            git diff Cargo.toml openui-gpui-lang/Cargo.toml
+            {
+              echo "## Dry run: \`v${VERSION}\`"
+              echo ""
+              cat "${notes_preview}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          commit_release() {
+            git add Cargo.toml openui-gpui-lang/Cargo.toml Cargo.lock CHANGELOG.md
+            git commit -m "release: v${VERSION}" -m "Release-Trigger: ${TRIGGER_SHA}"
+          }
+
+          commit_release
+
+          for attempt in 1 2 3; do
+            if git push --no-follow-tags origin HEAD:main; then
+              break
+            fi
+            if [[ "${attempt}" -eq 3 ]]; then
+              echo "::error::Failed to push release commit to main after 3 attempts; re-run the job."
+              exit 1
+            fi
+            echo "::warning::Push to main failed (attempt ${attempt}); fetching latest main and rebuilding."
+            release_base="$(git rev-parse HEAD^)"
+            git fetch origin main --force
+            git fetch --tags --force
+            if git log --first-parent --format=%s "${release_base}..origin/main" | grep -q '^release: v'; then
+              echo "::error::Another release landed on main while this job ran; re-run to resolve."
+              exit 1
+            fi
+            git checkout -B main origin/main
+            cargo fmt --all --check
+            cargo clippy --workspace --all-targets -- -D warnings
+            cargo test --workspace
+            prepare_release
+            commit_release
+          done
+
+          release_sha="$(git rev-parse HEAD)"
+          tag="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            existing_sha="$(git rev-parse "${tag}^{commit}")"
+            if [[ "${existing_sha}" != "${release_sha}" ]]; then
+              echo "::error::Tag ${tag} already exists on ${existing_sha}, expected ${release_sha}."
+              exit 1
+            fi
+          else
+            git tag -a "${tag}" "${release_sha}" -m "Release ${VERSION}"
+          fi
+          git push origin "refs/tags/${tag}"
+
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "release_commit=${release_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure tag exists and checkout release commit
+        if: steps.intent.outputs.should_release == 'true' && steps.guard.outputs.already_committed == 'true'
+        env:
+          TAG: ${{ steps.guard.outputs.tag }}
+          RELEASE_COMMIT: ${{ steps.guard.outputs.release_commit }}
+        run: |
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            existing_sha="$(git rev-parse "${TAG}^{commit}")"
+            if [[ "${existing_sha}" != "${RELEASE_COMMIT}" ]]; then
+              echo "::error::Tag ${TAG} points to ${existing_sha}, expected ${RELEASE_COMMIT}."
+              exit 1
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "${TAG}" "${RELEASE_COMMIT}" -m "Release ${TAG#v}"
+            git push origin "refs/tags/${TAG}"
+          fi
+          git checkout "${TAG}"
+
+      - name: Authenticate with crates.io
+        id: crates_auth
+        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        uses: rust-lang/crates-io-auth-action@v1
+
+      - name: Publish crates to crates.io
+        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates_auth.outputs.token }}
+          VERSION: ${{ steps.prepare.outputs.version || steps.guard.outputs.version }}
+        run: |
+          publish_crate() {
+            local crate="$1"
+            local status
+            status="$(curl -sS -o /dev/null -w '%{http_code}' \
+              -A 'openui-gpui-release-workflow (https://github.com/haowjy/openui-gpui)' \
+              "https://crates.io/api/v1/crates/${crate}/${VERSION}")"
+            if [[ "${status}" == "200" ]]; then
+              echo "::notice::${crate} ${VERSION} is already on crates.io; skipping."
+              return 0
+            fi
+            if [[ "${status}" != "404" ]]; then
+              echo "::error::Unexpected HTTP ${status} checking ${crate} ${VERSION} on crates.io."
+              exit 1
+            fi
+            cargo publish -p "${crate}" --locked
+          }
+
+          # openui-gpui depends on openui-gpui-lang at the same version, so publish the parser first.
+          publish_crate openui-gpui-lang
+          publish_crate openui-gpui
+
+      - name: Create GitHub Release
+        if: steps.intent.outputs.should_release == 'true' && steps.intent.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.prepare.outputs.version || steps.guard.outputs.version }}
+        run: |
+          tag="v${VERSION}"
+          notes_file="${RUNNER_TEMP}/release-notes.md"
+          python3 scripts/release.py extract --version "${VERSION}" > "${notes_file}"
+
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            gh release edit "${tag}" --title "${tag}" --notes-file "${notes_file}"
+          else
+            gh release create "${tag}" --title "${tag}" --notes-file "${notes_file}" --verify-tag
+          fi
