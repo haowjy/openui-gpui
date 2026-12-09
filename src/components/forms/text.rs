@@ -5,6 +5,7 @@ use gpui::{
     Subscription, Window, prelude::FluentBuilder as _,
 };
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use openui_lang::runtime::{Event, Runtime};
 use openui_lang::{Element, Value, js};
 
 use super::{Field, current_value};
@@ -159,8 +160,12 @@ fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape,
     })
 }
 
+fn is_password(el: &Element) -> bool {
+    el.name == "Input" && Props::of(el).str("type") == Some("password")
+}
+
 fn input(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let password = Props::of(el).str("type") == Some("password");
+    let password = is_password(el);
     let input = text_field::<InputState>(el, "Input", password, rcx);
     Input::new(&input).when(password, |i| i.mask_toggle()).into_any_element()
 }
@@ -170,4 +175,111 @@ fn text_area(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| (r as usize).min(MAX_ROWS));
     let area = text_field::<TextareaState>(el, "TextArea", rows, rcx);
     Textarea::new(&area).w_full().into_any_element()
+}
+
+/// Where the page's password inputs keep what the person typed: collected from every tree the
+/// view draws and kept until the view resets, so an input a condition has hidden since (a
+/// multi-step form) still has its value taken out.
+#[derive(Default)]
+pub(crate) struct Passwords {
+    /// (form, name) of an unbound one.
+    fields: Vec<(Option<String>, String)>,
+    /// The `$binding` of a bound one.
+    states: Vec<String>,
+}
+
+impl Passwords {
+    /// Adds the password inputs in `tree`.
+    pub(crate) fn collect(&mut self, tree: &Element) {
+        self.element(tree, None);
+    }
+
+    fn element(&mut self, el: &Element, form: Option<&str>) {
+        let props = Props::of(el);
+        if is_password(el) {
+            match props.binding("value") {
+                Some(var) if !self.states.iter().any(|s| s == var) => self.states.push(var.to_string()),
+                Some(_) => {}
+                None => {
+                    if let Some(name) = props.text("name") {
+                        let at = (form.map(str::to_string), name.to_string());
+                        if !self.fields.contains(&at) {
+                            self.fields.push(at);
+                        }
+                    }
+                }
+            }
+        }
+        let name = (el.name == "Form").then(|| props.text("name")).flatten();
+        let form = name.as_deref().or(form);
+        for v in el.props.values() {
+            self.value(v, form);
+        }
+    }
+
+    fn value(&mut self, value: &Value, form: Option<&str>) {
+        match value {
+            Value::Element(el) => self.element(el, form),
+            Value::List(items) => items.iter().for_each(|v| self.value(v, form)),
+            Value::Map(m) => m.values().for_each(|v| self.value(v, form)),
+            _ => {}
+        }
+    }
+
+    /// `event` with what was typed into password inputs taken out, when it is one the host
+    /// sends to the assistant (`continue_conversation`) or the browser (`open_url`). Upstream
+    /// (`@openuidev/react-lang`) sends the whole form, password included. A library action
+    /// keeps it: the host's handler (a sign-in) may need it, and doesn't forward it to the model.
+    pub(crate) fn strip(&self, mut event: Event, runtime: &Runtime) -> Event {
+        if !matches!(event.kind.as_str(), "continue_conversation" | "open_url")
+            || (self.fields.is_empty() && self.states.is_empty())
+        {
+            return event;
+        }
+        let typed = self.fields.iter().map(|(form, name)| runtime.field(form.as_deref(), name));
+        let bound = self.states.iter().map(|var| runtime.store().get(var).cloned().unwrap_or(Value::Null));
+        let values: Vec<Value> =
+            typed.chain(bound).filter(|v| !v.is_null() && *v != Value::Str(String::new())).collect();
+        if let Value::Map(state) = &mut event.form_state {
+            for (form, name) in &self.fields {
+                match form {
+                    Some(f) => {
+                        if let Some(Value::Map(fields)) = state.get_mut(f) {
+                            fields.shift_remove(name);
+                        }
+                    }
+                    None => {
+                        state.shift_remove(name);
+                    }
+                }
+            }
+            for name in &self.states {
+                state.shift_remove(name);
+            }
+        }
+        // Copies of a password elsewhere (another `$state` an action set to it, an action's
+        // context or message that reads it) go by value.
+        scrub(&mut event.form_state, &values);
+        event.params.retain(|_, v| !values.contains(v));
+        event.params.values_mut().for_each(|v| scrub(v, &values));
+        if values.iter().any(|v| matches!(v, Value::Str(s) if *s == event.message)) {
+            event.message.clear();
+        }
+        event
+    }
+}
+
+/// `value` without the entries and items equal to one of `secrets`.
+fn scrub(value: &mut Value, secrets: &[Value]) {
+    match value {
+        Value::List(items) => {
+            items.retain(|v| !secrets.contains(v));
+            items.iter_mut().for_each(|v| scrub(v, secrets));
+        }
+        Value::Map(m) => {
+            m.retain(|_, v| !secrets.contains(v));
+            m.values_mut().for_each(|v| scrub(v, secrets));
+        }
+        _ => {}
+    }
 }

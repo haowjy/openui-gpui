@@ -7,9 +7,27 @@ follows. Read this before adding a component group.
 
 `OpenUiView` (`src/view.rs`) owns an `openui_lang::Stream` and `Runtime`. Every chunk re-parses
 the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
-(`Runtime::tree`) once, not per frame: skeletons and the text fade animate, so the view
-re-renders every frame while they show. `render` walks that tree through the `Registry`
+(`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
+view re-renders every frame while they show. Those frames come from the animations themselves
+(`window.request_animation_frame` notifies the view), not from chunks.
+
+What a frame is drawn from is kept together in `view::Drawn`: the tree, streaming, whether a
+query fetches, the problems, `$state` and form fields (controls and bindings read them outside
+the tree), and the newest statement (its section's header pulses). A redraw that leaves all of
+that equal notifies nothing, so a chunk that changes nothing visible (whitespace, a comment, a
+statement nothing refers to yet) costs no layout or paint: about a fifth of all chunks over the
+fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
+it alone won't show. While streaming, a chunk that leaves no root (a line that a following `?`
+turns into an unfinished ternary) keeps the last tree on screen instead of flashing blank;
+`finish`, `stop` and `reset` show the real state. `render` walks that tree through the `Registry`
 (`src/render.rs`): component name → `Fn(&Element, &mut RenderCx) -> AnyElement`.
+
+`finish` ends the reply (`Reply::Ended`: queries run); `stop` cuts it short (`Reply::Stopped`:
+the page keeps what arrived, streaming visuals end, and no query ever runs); `set_source` takes
+either. `finish` re-parses the text as complete, so no pending value is left. `stop` keeps the
+last streaming parse: a complete one would drop a `Form` still waiting on its buttons, with
+what the person typed in it. Its pending values stay in the tree and draw as nothing once the
+view isn't streaming (`rcx.streaming()` is false), so no placeholder pulses on a stopped page.
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
@@ -64,14 +82,20 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `unwrap` a prop or index a list.
 - **Partial data draws what it has.** The parser closes unfinished strings, so
   `TextContent("Hel` arrives as text `"Hel"` and grows. Show it. Where a required prop has
-  nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. An element
-  missing a required prop entirely never reaches you: the parser drops it until it has one.
+  nothing yet, return `placeholder()` (a pulsing bar) so the layout doesn't jump. A required
+  prop can be missing while streaming: when it refers to a statement not written yet, the prop
+  holds `Value::Pending` (openui-lang's README, "Pending values") and the element still reaches
+  you, whether the model wrote it directly or an expression built it (`cond ? Table(…) : …`).
+  `Props` reads a pending prop as absent; `rcx.child`/`rcx.children` draw a placeholder for it
+  while streaming and nothing once stopped. A stopped reply keeps those elements, so gate any
+  placeholder of your own for a missing prop on `rcx.streaming()` or `rcx.loading()`: on a
+  stopped page the element draws without the prop. An element missing a required arg it
+  hasn't written at all is still dropped.
 - **Children go through `rcx`.** `rcx.children(el, "children")` renders a list prop. While the
-  reply streams it holds a placeholder where a child the model has written a reference to
-  hasn't been defined yet (the parser drops such items without a hole, so `children` walks the
-  statement's source beside the evaluated list; inline elements have no source and just grow;
-  in a row each missing child gets its own share of the row, so siblings keep their width),
-  and one while a partial element has no children yet; `rcx.child(el, "prop")` one element;
+  reply streams it draws a placeholder for each pending item, a child the model has referred to
+  but not written yet (in a column a run of them shares one bar; in a row each gets its own
+  share of the row, so siblings keep their width), and one while a partial element has no
+  children yet; `rcx.child(el, "prop")` one element;
   `rcx.render(child_el, "slot")` a sub-element you picked out yourself. For a sub-element you
   draw yourself instead of dispatching (`TabItem` inside `Tabs`), wrap the work in
   `rcx.enter(item, "items.3", |rcx| ...)` so its children are keyed under it.
@@ -85,6 +109,14 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `write` when bound to `$name` (`components/forms/` does both through its `Field`). The scope
   also carries the form's validation errors (`rcx.form_validation()`): `FormControl` shows
   them, and a primary `Button` that submits calls `forms::check_form` first.
+- **Passwords never reach the assistant.** Before the view emits a `continue_conversation` or
+  `open_url` event, `forms::Passwords` takes what was typed into every `Input(type: "password")`
+  the page has drawn since its last reset out of `form_state` (its form field, or its
+  `$binding`), hidden since or not, and drops any copy of that value from `form_state`, the
+  action's params (the `@ToAssistant` context) and its message. Upstream React sends the
+  password with the form; this is deliberately stricter. A library action's event keeps it: the
+  host's handler (a sign-in) may need it. A string that merely contains the password
+  (`"pw: " + $pw` as the message) is not caught.
 - **Stateful widgets follow the runtime.** A widget entity (an `InputState`, a `SelectState`)
   is built in `rcx.use_state(|window, cx| ...)` (`cx` is the state's own `Context`, to create
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's
@@ -103,7 +135,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   state on `rcx.loading()`, never on `el.partial` alone: a reply cut off
   mid-statement (a length limit) leaves its elements `partial` after it ends, and what they
   wait for never comes. Once nothing can arrive, show the component's empty state; the host
-  says the reply was cut off (the chat example does, under the turn).
+  says the reply was cut off (the chat example does, under the turn). `el.partial` is true
+  only for elements written in the one statement whose text is still open; an element of a
+  finished statement isn't partial while later statements stream, so a picture or skeleton
+  gated on it settles once its statement ends (gating on the whole text being unfinished made
+  every picture blink back to its placeholder on each chunk that ended mid-statement).
 - **Overlays.** A dialog whose content is OpenUI children (`Modal`, the gallery preview) is drawn
   in the page's own render pass with `data::modal::overlay`, not gpui-component's window dialog
   layer: that layer builds content outside the render pass, where keys, form scope and the

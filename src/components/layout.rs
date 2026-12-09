@@ -182,7 +182,7 @@ fn reaches(parsed: &Parsed, from: &str, target: &str) -> bool {
         if !seen.insert(name) {
             continue;
         }
-        if let Some(Statement::Value { expr, .. }) = parsed.statements.get(name) {
+        if let Some(Statement::Value { expr, .. }) = parsed.statements.get(name).map(|s| &**s) {
             walk(expr, &mut todo);
         }
     }

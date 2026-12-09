@@ -147,12 +147,16 @@ fn request(
         return Err(format!("{} answered {status}: {}", endpoint.host(), error_message(&text)));
     }
 
-    let mut cut_off = false;
+    // Either a `finish_reason` or `[DONE]` ends a reply: some OpenAI-compatible servers send only
+    // the first, and nothing after it carries text. A stream that stops before either is a
+    // dropped connection, not a finished reply.
+    let mut cut_off = None;
     for line in BufReader::new(body.into_reader()).lines() {
         let line = line.map_err(|e| format!("The reply broke off: {e}"))?;
         // Server-sent events: `data: <json>` lines; comments, ids and blank lines carry nothing.
         let Some(data) = line.strip_prefix("data:").map(str::trim) else { continue };
         if data == "[DONE]" {
+            cut_off = Some(false);
             break;
         }
         let Ok(event) = serde_json::from_str::<Value>(data) else { continue };
@@ -165,9 +169,15 @@ fn request(
         {
             return Ok(None);
         }
-        cut_off |= choice["finish_reason"] == "length";
+        if let Some(reason) = choice["finish_reason"].as_str() {
+            cut_off = Some(reason == "length");
+            break;
+        }
     }
-    Ok(Some(cut_off))
+    match cut_off {
+        Some(cut_off) => Ok(Some(cut_off)),
+        None => Err(format!("{} closed the connection before the reply finished.", endpoint.host())),
+    }
 }
 
 /// The readable part of an error body: OpenAI's `{"error": {"message": …}}`, else the start of

@@ -4740,8 +4740,6 @@ dependencies = [
 [[package]]
 name = "openui-lang"
 version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bdf4333edbfe5bb87ae37a5ee8bbdb9a53ed3c3b6e239be9ffb9c2fc6c33b762"
 dependencies = [
  "icu_collator",
  "indexmap",
