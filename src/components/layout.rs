@@ -1,5 +1,5 @@
 //! Layout: `Stack`, `Tabs`/`TabItem`, `Accordion`/`AccordionItem`, `Steps`/`StepsItem`,
-//! `Separator`. (`Carousel` and `Modal` belong to other lanes.)
+//! `Separator`. (`Carousel` is in `data::media`, `Modal` in `data::modal`.)
 
 use gpui::{
     AnyElement, Div, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, prelude::FluentBuilder as _,

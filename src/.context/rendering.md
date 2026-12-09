@@ -98,9 +98,9 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 - **Layout flow.** Containers that lay children out in a row call
   `rcx.with_flow(Flow::Row | Flow::WrapRow, ...)`; a child that should share a row's width
   (like `Card`) reads `rcx.flow()`.
-- **Loading data.** `rcx.queries_loading()` is true while a `Query` fetches: hold a skeleton
-  rather than showing "no rows" (OpenUI's `useIsQueryLoading`). Gate every loading state on
-  `rcx.streaming() || rcx.queries_loading()`, never on `el.partial` alone: a reply cut off
+- **Loading data.** `rcx.loading()` is true while the reply streams or a `Query` fetches: hold a
+  skeleton rather than showing "no rows" (OpenUI's `useIsQueryLoading`). Gate every loading
+  state on `rcx.loading()`, never on `el.partial` alone: a reply cut off
   mid-statement (a length limit) leaves its elements `partial` after it ends, and what they
   wait for never comes. Once nothing can arrive, show the component's empty state; the host
   says the reply was cut off (the chat example does, under the turn).
@@ -121,7 +121,9 @@ Registry)`, and one line in `register_standard` (`src/components/mod.rs`). Match
 renderer's props and defaults: each component's `schema.ts` and `index.tsx` are in OpenUI's
 `packages/react-ui/src/genui-lib/<Component>/`. Shared helpers already here: `layout::flex` and
 `layout::gap` (Stack/Card flex props and spacing scale), `icon::icon_of` / `lucide_icon`
-(Lucide icons with OpenUI's category fallback), `components::markdown`.
+(Lucide icons with OpenUI's category fallback), `components::markdown`,
+`components::status_color` (the `info`/`success`/`warning`/`danger` variant colours),
+`data::media::picture` (an image, or its muted alt-text box when there's no URL).
 
 Regenerate the README's coverage table with `cargo run --example coverage -- --write`.
 

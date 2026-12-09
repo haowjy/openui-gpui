@@ -1,6 +1,5 @@
 //! Content: `Card`, `CardHeader`, `TextContent`, `MarkDownRenderer`, `Callout`, `TextCallout`,
-//! `CodeBlock`, `InlineHeader`, `Image`. (`ImageBlock` and `ImageGallery` belong to another
-//! lane.)
+//! `CodeBlock`, `InlineHeader`, `Image`. (`ImageBlock` and `ImageGallery` are in `data::media`.)
 
 use std::time::Duration;
 
