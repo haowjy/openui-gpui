@@ -36,7 +36,8 @@ message: the program is its content (`message::read`), and its context, once per
 a `KeptState` (the state the person changed and the query results read). The host gets the same
 type to store from `kept()` or `on_state_change`, and writes it with `KeptState::to_context`:
 `[state]` as React's chat stores it, plus the saved reads as a second element. Passwords are
-taken out of it in one place (`OpenUiView::changed_state`).
+taken out of it in `OpenUiView::kept`: out of the state (`changed_state`) and out of the saved
+reads' args and values (`Passwords::strip_reads`).
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to

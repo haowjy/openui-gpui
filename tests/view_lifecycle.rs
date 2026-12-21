@@ -232,3 +232,51 @@ fn kept_state_leaves_out_passwords(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| view.read(cx).kept().state), state(json!({ "$name": "bob" })));
     assert!(updates.borrow().iter().all(|s| !format!("{s:?}").contains("hunter2")));
 }
+
+/// Answers every tool with the args it was asked with.
+struct EchoTools;
+
+impl Tools for EchoTools {
+    fn call(&self, _tool: &str, args: &Value, _cx: &mut App) -> Task<Result<Value, ToolError>> {
+        Task::ready(Ok(args.clone()))
+    }
+}
+
+#[gpui::test]
+fn kept_reads_leave_out_a_password_the_query_was_given(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let updates = Rc::new(RefCell::new(Vec::<KeptState>::new()));
+    let seen = updates.clone();
+    let view = cx.new(|cx| {
+        let mut view = OpenUiView::new(cx)
+            .with_tools(EchoTools)
+            .on_state_change(move |kept, _| seen.borrow_mut().push(kept.clone()));
+        let state = state(json!({ "$pw": "hunter2", "$user": "bob" }));
+        view.restore(KeptState { state, ..KeptState::default() }, cx);
+        view
+    });
+    let src = "root = Stack([Input(\"pw\", \"\", \"password\", null, $pw), TextContent(\"\" + login.user)])\n$pw = \"\"\n$user = \"\"\nlogin = Query(\"sign_in\", {user: $user, password: $pw}, {user: \"\"})";
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
+    cx.run_until_parked();
+    let kept = cx.update(|cx| view.read(cx).kept());
+    assert_eq!(kept.saved["login"].args, Value::from_json(&json!({ "user": "bob" })));
+    assert_eq!(kept.saved["login"].value, Value::from_json(&json!({ "user": "bob" })));
+    assert!(!updates.borrow().is_empty());
+    assert!(updates.borrow().iter().all(|k| !format!("{k:?}").contains("hunter2")));
+}
+
+#[gpui::test]
+fn restoring_state_on_an_ended_page_asks_its_queries_again(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let view = cx.new(|cx| OpenUiView::new(cx).with_tools(EchoTools));
+    let src = "root = Stack([TextContent(\"\" + q.f)])\n$f = \"default\"\nq = Query(\"echo\", {f: $f}, {f: \"none\"})";
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
+    cx.run_until_parked();
+    let kept = KeptState { state: state(json!({ "$f": "restored" })), ..KeptState::default() };
+    cx.update(|cx| view.update(cx, |v, cx| v.restore(kept, cx)));
+    cx.run_until_parked();
+    let read = cx.update(|cx| view.read(cx).kept().saved["q"].clone());
+    assert_eq!(read.value, Value::from_json(&json!({ "f": "restored" })));
+    // Stored with the page, so on a clock a later session can read: Unix milliseconds.
+    assert!(read.at_ms > 1_600_000_000_000);
+}

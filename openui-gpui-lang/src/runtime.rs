@@ -62,6 +62,8 @@ pub enum ToolError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedRead {
     pub args: Value,
+    /// On the clock the host passes to [`Runtime::deliver`]. It is stored with the page, so
+    /// use one that means the same later (`OpenUiView` passes Unix milliseconds).
     pub at_ms: u64,
     pub value: Value,
 }
@@ -218,10 +220,14 @@ impl Runtime {
         &self.store
     }
 
-    /// Restores what a stored page kept: state the person set, and saved query results.
-    pub fn restore(&mut self, kept: KeptState) {
+    /// Restores what a stored page kept: state the person set, and saved query results. A query
+    /// whose args read the restored state asks again.
+    pub fn restore(&mut self, kept: KeptState) -> Vec<Effect> {
         self.store.initialize(&Map::new(), &kept.state);
         self.saved = kept.saved;
+        let mut out = vec![Effect::Redraw];
+        out.extend(self.run_queries(&HashSet::new()));
+        out
     }
 
     /// Query results read this time (or saved before), to keep with the page.
@@ -716,7 +722,7 @@ impl Runtime {
         if let Some(e) = self.shown(name) {
             return e.data.clone();
         }
-        // Saved earlier: the same args first, else any.
+        // Saved earlier, whatever it asked then: shown until a live answer comes.
         if let Some(saved) = self.saved.get(name) {
             return Some(saved.value.clone());
         }

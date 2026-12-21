@@ -5,7 +5,7 @@ use gpui::{
     Subscription, Window, prelude::FluentBuilder as _,
 };
 use gpui_component::input::{Input, InputContentType, InputEvent, InputState, Textarea, TextareaState};
-use openui_gpui_lang::runtime::{Event, Runtime};
+use openui_gpui_lang::runtime::{Event, Runtime, SavedRead};
 use openui_gpui_lang::{Element, Map, Value, js};
 
 use super::{Field, current_value};
@@ -310,6 +310,24 @@ impl Passwords {
         }
         self.remove(&mut state, &self.typed(runtime));
         state
+    }
+
+    /// Kept query reads with what was typed into password inputs taken out of what they asked
+    /// and what came back: a query given the password (`Query("sign_in", {password: $pw})`)
+    /// would otherwise carry it into the stored message.
+    pub(crate) fn strip_reads<'a>(&self, reads: impl Iterator<Item = &'a mut SavedRead>, runtime: &Runtime) {
+        if self.fields.is_empty() && self.states.is_empty() {
+            return;
+        }
+        let values = self.typed(runtime);
+        for read in reads {
+            for v in [&mut read.args, &mut read.value] {
+                if values.contains(v) {
+                    *v = Value::Null;
+                }
+                scrub(v, &values);
+            }
+        }
     }
 
     /// What was typed into the page's password inputs (the empty ones left out).

@@ -4,13 +4,13 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
 use openui_gpui_lang::message::{self, KeptState};
 use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
-use openui_gpui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
+use openui_gpui_lang::{Element, Library, Map, Problem, Stream, Value};
 
 use crate::components::forms::Passwords;
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
@@ -57,7 +57,6 @@ pub struct OpenUiView {
     /// Bumped by [`reset`](Self::reset): widget state and late tool answers from an earlier
     /// reply never reach the new one.
     generation: u64,
-    started: Instant,
     wake: Option<Task<()>>,
 }
 
@@ -158,7 +157,6 @@ impl OpenUiView {
             drawn: Drawn::default(),
             passwords: Passwords::default(),
             generation: 0,
-            started: Instant::now(),
             wake: None,
         }
     }
@@ -174,19 +172,22 @@ impl OpenUiView {
     /// the state they changed (never what they typed into a password input) and the query
     /// results read. [`message::KeptState::to_context`] writes it as the message's context.
     pub fn kept(&self) -> KeptState {
-        KeptState { state: self.changed_state(), saved: self.runtime.saved() }
+        let mut saved = self.runtime.saved();
+        self.passwords.strip_reads(saved.values_mut(), &self.runtime);
+        KeptState { state: self.changed_state(), saved }
     }
 
     /// Brings back what [`kept`](Self::kept) returned. A stored message's context is restored
     /// on its own when the view reads it; this is for a host that keeps it elsewhere.
     pub fn restore(&mut self, kept: KeptState, cx: &mut Context<Self>) {
-        self.restore_kept(kept);
-        self.carry_out(vec![Effect::Redraw], self.drawn.streaming, cx);
+        let effects = self.restore_kept(kept);
+        self.apply(effects, cx);
     }
 
-    fn restore_kept(&mut self, kept: KeptState) {
-        self.runtime.restore(kept);
+    fn restore_kept(&mut self, kept: KeptState) -> Vec<Effect> {
+        let effects = self.runtime.restore(kept);
         self.kept_state = self.changed_state();
+        effects
     }
 
     /// What the person changed, without what they typed into password inputs.
@@ -271,19 +272,21 @@ impl OpenUiView {
     /// pending values draw as nothing once the view isn't streaming.
     fn load_text(&mut self, reply: Reply, cx: &mut Context<Self>) {
         let complete = reply == Reply::Ended;
+        let mut effects = Vec::new();
         let parsed = if self.raw.contains(message::PREFIX) {
             let msg = message::read(&self.raw, reply == Reply::Streaming);
             if !self.context_restored
                 && let Some(kept) = msg.context.as_ref().and_then(KeptState::from_context)
             {
-                self.restore_kept(kept);
+                effects = self.restore_kept(kept);
                 self.context_restored = true;
             }
             self.stream.set(&msg.content, complete, &self.library)
         } else {
             self.stream.set(&self.raw, complete, &self.library)
         };
-        self.load(parsed, reply, cx);
+        effects.extend(self.runtime.set_program(parsed, reply));
+        self.carry_out(effects, reply == Reply::Streaming, cx);
     }
 
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
@@ -324,13 +327,10 @@ impl OpenUiView {
         &mut self.runtime
     }
 
-    fn load(&mut self, parsed: Parsed, reply: Reply, cx: &mut Context<Self>) {
-        let effects = self.runtime.set_program(parsed, reply);
-        self.carry_out(effects, reply == Reply::Streaming, cx);
-    }
-
+    /// Milliseconds since the Unix epoch, not since the view started: a saved read keeps when
+    /// it was read (`SavedRead::at_ms`), which a later session has to be able to read.
     fn now_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
     }
 
     /// Carries out what the runtime asked for.
