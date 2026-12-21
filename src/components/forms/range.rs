@@ -22,7 +22,7 @@ use gpui_component::{
 use jiff::civil;
 use openui_gpui_lang::{Element, Value, js};
 
-use super::{Field, current_value, form_name, num_text};
+use super::{Field, current_value, num_text};
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -390,7 +390,7 @@ fn slider(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let min = f32_prop("min", 0.);
     let max = f32_prop("max", 100.).max(min);
     let step = props.num("step").map(|s| s as f32).filter(|s| s.is_finite() && *s > 0.).unwrap_or(1.);
-    let numbers: Vec<f32> = match current_value(el, rcx.runtime(), form_name(rcx)) {
+    let numbers: Vec<f32> = match current_value(el, rcx.runtime(), rcx.form()) {
         Value::List(items) => items.iter().map(|v| js::to_number(v) as f32).filter(|n| n.is_finite()).collect(),
         Value::Num(n) if (n as f32).is_finite() => vec![n as f32],
         _ => Vec::new(),
@@ -400,6 +400,9 @@ fn slider(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         [a] => SliderValue::Single(a),
         [] => SliderValue::Single(min),
     };
+    if let Some(field) = &field {
+        field.validate(&slider_validation_value(value), rcx);
+    }
     let has_explicit_default =
         props.get("defaultValue").is_some() || props.get("value").is_some_and(|v| !matches!(v, Value::Bind(_)));
     if let Some(field) = &field
@@ -601,11 +604,13 @@ fn parse_date(value: &Value, range: bool) -> Date {
 fn date_picker(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "DatePicker", rcx);
     let range = Props::of(el).str("mode") == Some("range");
-    let date = parse_date(&current_value(el, rcx.runtime(), form_name(rcx)), range);
+    let date = parse_date(&current_value(el, rcx.runtime(), rcx.form()), range);
     if let Some(field) = &field {
-        let hydrated = date_value(date);
-        if !hydrated.is_null() {
-            field.hydrate(hydrated, rcx);
+        // A half-picked range, stored or restored as `[from, null]`, holds no value.
+        let value = date_value(date);
+        field.validate(&value, rcx);
+        if !value.is_null() {
+            field.hydrate(value, rcx);
         }
     }
     let state = rcx.use_state(|window, cx| DateField::new(range, window, cx));

@@ -248,7 +248,7 @@ impl Action {
     ) -> Trigger {
         let (label, plan) = self.build_plan(card, index, noun, title, details);
         let handle = rcx.handle();
-        let form = rcx.form().filter(|s| !s.is_empty()).map(SharedString::from);
+        let form = rcx.form().map(SharedString::from);
         Rc::new(move |cx: &mut App| handle.act(&label, form.as_deref(), Some(&plan), cx))
     }
 }
@@ -423,7 +423,7 @@ fn overview_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut 
     let click = action.map(|a| {
         let (label, plan) = overview_click_plan(a, props, index);
         let handle = rcx.handle();
-        let form = rcx.form().filter(|s| !s.is_empty()).map(SharedString::from);
+        let form = rcx.form().map(SharedString::from);
         Rc::new(move |cx: &mut App| handle.act(&label, form.as_deref(), Some(&plan), cx)) as Trigger
     });
     let top_row = h_flex()
@@ -658,7 +658,7 @@ fn visual_card(el: &Element, index: usize, action: Option<&Action>, rcx: &mut Re
     let click = action.map(|a| {
         let (label, plan) = visual_click_plan(a, props, index);
         let handle = rcx.handle();
-        let form = rcx.form().filter(|s| !s.is_empty()).map(SharedString::from);
+        let form = rcx.form().map(SharedString::from);
         Rc::new(move |cx: &mut App| handle.act(&label, form.as_deref(), Some(&plan), cx)) as Trigger
     });
     let hover_group = click.is_some().then(|| rcx.group("card"));

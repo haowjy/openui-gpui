@@ -13,7 +13,7 @@
 //! button in a form checks every field before it submits. Errors show under the field, in its
 //! `FormControl`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
@@ -43,29 +43,14 @@ pub(crate) fn register(registry: &mut Registry) {
     range::register(registry);
 }
 
-/// The controls that report a value under their `name`.
-const CONTROLS: &[&str] = &[
-    "Input",
-    "TextArea",
-    "Select",
-    "DatePicker",
-    "Slider",
-    "CheckBoxGroup",
-    "RadioGroup",
-    "SwitchGroup",
-    "Chips",
-    "OptionCards",
-];
-
-/// A form's validation errors. `shown` are the errors its fields display; `invalid` is what a
-/// full check of the current mounted values finds, refreshed while the form renders, which a
-/// submit copies into `shown`. `mounted` tracks the controls rendered in the current pass so
-/// fields hidden in inactive tabs or collapsed accordions are skipped.
+/// A form's validation errors. `shown` are the errors its fields display; `invalid` is what the
+/// controls drawn this frame found wrong with their current values, which a submit copies into
+/// `shown`. A control hidden in a closed tab or accordion isn't drawn, so it never blocks a
+/// submit, as in OpenUI's React renderer.
 #[derive(Default)]
 pub(crate) struct FormValidation {
     shown: HashMap<SharedString, SharedString>,
     invalid: HashMap<SharedString, SharedString>,
-    mounted: HashSet<SharedString>,
 }
 
 impl FormValidation {
@@ -101,70 +86,18 @@ pub(crate) fn check_form(validation: &Entity<FormValidation>, cx: &mut App) -> b
     })
 }
 
-/// The enclosing form's name, treating an empty `Form.name` as top-level (`None`).
-fn form_name<'a>(rcx: &'a RenderCx) -> Option<&'a str> {
-    rcx.form().filter(|s| !s.is_empty())
+/// The form a `Form` element scopes: its name, `None` (page level) when empty.
+pub(crate) fn form_name(form: &Element) -> Option<SharedString> {
+    Props::of(form).text("name").filter(|s| !s.is_empty())
 }
 
 fn form(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let props = Props::of(el);
-    let name: SharedString = props.text("name").unwrap_or_default();
     let validation = rcx.use_state(|_, _| FormValidation::default());
-    validation.update(rcx.cx, |v, _| v.mounted.clear());
-    let scope = FormScope { name: name.clone(), validation: validation.clone() };
+    // Every control this render draws records its own error (`Field::validate`).
+    validation.update(rcx.cx, |v, _| v.invalid.clear());
+    let scope = FormScope { name: form_name(el), validation };
     let (fields, buttons) = rcx.with_form(scope, |rcx| (rcx.children(el, "fields"), rcx.child(el, "buttons")));
-    if !rcx.streaming() {
-        // Buttons are disabled while the reply streams, so only a finished form submits.
-        let form_opt = (!name.is_empty()).then_some(name.as_ref());
-        let mounted = validation.read(rcx.cx).mounted.clone();
-        let invalid = invalid_fields(el, rcx.runtime(), form_opt, &mounted);
-        validation.update(rcx.cx, |v, _| v.invalid = invalid);
-    }
     v_flex().w_full().gap_4().children(fields).children(buttons).into_any_element()
-}
-
-/// Every mounted control in form `form` whose current value breaks its rules, with the error.
-fn invalid_fields(
-    form: &Element,
-    runtime: &Runtime,
-    name: Option<&str>,
-    mounted: &HashSet<SharedString>,
-) -> HashMap<SharedString, SharedString> {
-    let mut out = HashMap::new();
-    let mut stack: Vec<&Value> = form.props.values().collect();
-    while let Some(value) = stack.pop() {
-        match value {
-            Value::List(items) => stack.extend(items),
-            // Forms don't nest; a nested one checks its own fields.
-            Value::Element(el) if el.name == "Form" => {}
-            Value::Element(el) => {
-                if CONTROLS.contains(&el.name.as_str())
-                    && let Some(field) = Props::of(el).text("name")
-                    && mounted.contains(&field)
-                {
-                    let rules = rules_of(el);
-                    let value = validation_value(el, current_value(el, runtime, name));
-                    if let Some(error) = rules::check(&value, &rules) {
-                        out.insert(field, error.into());
-                    }
-                }
-                stack.extend(el.props.values());
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Normalizes a control's stored value for rule checking: a single-value `Slider` stores `[n]`
-/// in the runtime, but validates as the scalar `n` so `{ numeric: true }` passes.
-fn validation_value(el: &Element, value: Value) -> Value {
-    if el.name == "Slider"
-        && let Value::List(mut items) = value
-    {
-        return if items.len() == 1 { items.swap_remove(0) } else { Value::List(items) };
-    }
-    value
 }
 
 fn rules_of(el: &Element) -> Vec<Rule> {
@@ -243,26 +176,29 @@ struct Field {
 }
 
 impl Field {
-    /// `None` until the control's `name` has streamed in. Records the control as mounted in its
-    /// enclosing form's validation pass.
+    /// `None` until the control's `name` has streamed in.
     fn of(el: &Element, component: &'static str, rcx: &mut RenderCx) -> Option<Field> {
         let props = Props::of(el);
-        let name = props.text("name")?;
-        let validation = rcx.form_validation().cloned();
-        if let Some(v) = &validation {
-            v.update(rcx.cx, |v, _| {
-                v.mounted.insert(name.clone());
-            });
-        }
         Some(Field {
             component,
-            name,
-            form: form_name(rcx).map(SharedString::from),
+            name: props.text("name")?,
+            form: rcx.form().map(SharedString::from),
             binding: Props::of(el).binding("value").cloned(),
             rules: rules_of(el),
             handle: rcx.handle(),
-            validation,
+            validation: rcx.form_validation().cloned(),
         })
+    }
+
+    /// Records whether `value`, what the control holds in the shape its rules check, passes,
+    /// for a submit to show. Called by every control as it draws.
+    fn validate(&self, value: &Value, rcx: &mut RenderCx) {
+        let Some(validation) = &self.validation else { return };
+        if let Some(error) = rules::check(value, &self.rules) {
+            validation.update(rcx.cx, |v, _| {
+                v.invalid.insert(self.name.clone(), error.into());
+            });
+        }
     }
 
     /// Stores `value`: through the `$binding` (supporting `$var = expr($value)` transforms), else
@@ -413,47 +349,5 @@ mod tests {
         assert!(prefs.contains_key("alerts"), "SwitchGroup default should hydrate");
         assert!(prefs.contains_key("vol"), "Slider default should hydrate");
         assert!(prefs.contains_key("city"), "Input default should hydrate");
-    }
-
-    #[gpui::test]
-    fn form_skips_inactive_tab_fields_during_validation(cx: &mut TestAppContext) {
-        cx.update(gpui_component::init);
-        let src = r#"root = Form("wizard", Buttons([Button("Submit")]), [
-  Tabs([
-    TabItem("step1", "Step 1", [
-      FormControl("Name", Input("name", "Name", "text", {required: true}, "Ada"))
-    ]),
-    TabItem("step2", "Step 2", [
-      FormControl("Secret", Input("secret", "Secret", "text", {required: true}))
-    ])
-  ])
-])"#;
-        let window = cx.add_window(|_, cx| {
-            let mut v = OpenUiView::new(cx);
-            v.set_source(src, Reply::Ended, cx);
-            v
-        });
-        cx.update_window(window.into(), |_, window, cx| {
-            window.refresh();
-            window.draw(cx).clear(cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
-
-        // Check directly via invalid_fields with only "name" mounted: "secret" in inactive tab is skipped.
-        window
-            .read_with(cx, |v, _| {
-                let tree = v.runtime().tree().0.expect("tree");
-                let mut mounted = HashSet::new();
-                mounted.insert(SharedString::from("name"));
-                let invalid = invalid_fields(&tree, v.runtime(), Some("wizard"), &mounted);
-                assert!(invalid.is_empty(), "inactive tab field should not block validation: {invalid:?}");
-
-                // When "secret" IS mounted, it fails required validation.
-                mounted.insert(SharedString::from("secret"));
-                let invalid = invalid_fields(&tree, v.runtime(), Some("wizard"), &mounted);
-                assert!(invalid.contains_key("secret"));
-            })
-            .unwrap();
     }
 }

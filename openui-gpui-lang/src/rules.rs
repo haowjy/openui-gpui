@@ -29,7 +29,7 @@ fn empty(v: &Value) -> bool {
     match v {
         Value::Null => true,
         Value::Str(s) => s.is_empty(),
-        Value::List(l) => l.is_empty() || l.iter().any(|v| matches!(v, Value::Null)),
+        Value::List(l) => l.is_empty(),
         Value::Map(m) => match m.get("value") {
             Some(inner) => empty(inner),
             None => m.is_empty(),

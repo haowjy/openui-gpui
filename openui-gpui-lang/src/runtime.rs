@@ -501,13 +501,9 @@ impl Runtime {
         self.write(&binding.target, value)
     }
 
-    fn norm_form(form: Option<&str>) -> Option<&str> {
-        form.filter(|f| !f.is_empty())
-    }
-
     /// A form field's value (unwrapped), in form `form` or at page level.
     pub fn field(&self, form: Option<&str>, name: &str) -> Value {
-        let raw = match Self::norm_form(form) {
+        let raw = match form {
             None => self.store.get(name),
             Some(f) => match self.store.get(f) {
                 Some(Value::Map(m)) => m.get(name),
@@ -526,7 +522,7 @@ impl Runtime {
         let mut wrapped = Map::new();
         wrapped.insert("value".into(), value);
         wrapped.insert("componentType".into(), Value::Str(component.to_string()));
-        let (key, v) = match Self::norm_form(form) {
+        let (key, v) = match form {
             None => (name.to_string(), Value::Map(wrapped)),
             Some(f) => {
                 let mut data = match self.store.get(f) {
@@ -547,7 +543,7 @@ impl Runtime {
         let mut wrapped = Map::new();
         wrapped.insert("value".into(), value);
         wrapped.insert("componentType".into(), Value::Str(component.to_string()));
-        match Self::norm_form(form) {
+        match form {
             None => {
                 if self.store.get(name).is_some() {
                     return false;
@@ -572,7 +568,7 @@ impl Runtime {
     }
 
     fn form_state(&self, form: Option<&str>) -> Value {
-        if let Some(f) = Self::norm_form(form)
+        if let Some(f) = form
             && let Some(Value::Map(data)) = self.store.get(f)
         {
             let mut m = Map::new();
@@ -584,7 +580,6 @@ impl Runtime {
 
     /// A control was used: runs its plan, or with none sends `label` (spec §6.3).
     pub fn act(&mut self, label: &str, form: Option<&str>, action: Option<&Plan>) -> Vec<Effect> {
-        let form = Self::norm_form(form);
         match action {
             Some(plan) => self.run_steps(plan.steps.clone(), form.map(str::to_string)),
             None => vec![Effect::Event(Event {

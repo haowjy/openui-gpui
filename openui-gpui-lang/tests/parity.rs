@@ -28,11 +28,10 @@ fn test_library() -> Library {
 
 #[test]
 fn rules_date_range_required_and_non_numeric_and_fancy_regex() {
+    // `required` fails only an empty list, as React's does; a list with a null entry has a value.
     let req = rules::parse(&Value::from_json(&json!({ "required": true })));
-    assert!(rules::check(&Value::from_json(&json!([null, null])), &req).is_some());
-    assert!(rules::check(&Value::from_json(&json!(["2026-12-08", null])), &req).is_some());
-    assert!(rules::check(&Value::from_json(&json!([null, "2026-12-10"])), &req).is_some());
-    assert!(rules::check(&Value::from_json(&json!(["2026-12-08", "2026-12-10"])), &req).is_none());
+    assert!(rules::check(&Value::from_json(&json!([])), &req).is_some());
+    assert!(rules::check(&Value::from_json(&json!([null, "x"])), &req).is_none());
     assert!(rules::check(&Value::from_json(&json!(["chip1", "chip2"])), &req).is_none());
 
     // Non-numeric min/max/minLength/maxLength args are skipped (JS Number("abc") => NaN).
@@ -157,23 +156,21 @@ b2 = Button("Two", Action([@Run(m2), @Set($b, 2)]))"#;
 }
 
 #[test]
-fn empty_form_name_normalizes_and_hydrate_default_preserves_pristine() {
+fn hydrated_defaults_stay_pristine_and_never_overwrite() {
     let lib = Arc::new(test_library());
     let mut rt = Runtime::new(lib);
 
-    // Hydrate default on empty form name -> stored at top level as pristine.
-    assert!(rt.hydrate_default(Some(""), "Input", "email", Value::Str("a@b.com".into())));
+    // A hydrated default is stored as pristine: not a change the person made.
+    assert!(rt.hydrate_default(None, "Input", "email", Value::Str("a@b.com".into())));
     assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
-    assert_eq!(rt.field(Some(""), "email"), Value::Str("a@b.com".into()));
     assert!(rt.store().changed().is_empty(), "hydrated default stays pristine");
 
     // Re-hydrating does not overwrite existing value.
     assert!(!rt.hydrate_default(None, "Input", "email", Value::Str("other@b.com".into())));
     assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
 
-    // User edit via set_field(Some(""), ...) writes to top-level and marks non-pristine.
-    rt.set_field(Some(""), "Input", "email", Value::Str("user@b.com".into()));
-    assert_eq!(rt.field(None, "email"), Value::Str("user@b.com".into()));
+    // A user edit marks it changed.
+    rt.set_field(None, "Input", "email", Value::Str("user@b.com".into()));
     assert!(rt.store().changed().contains_key("email"));
 
     // Hydrating into a named form preserves user edits in that form.

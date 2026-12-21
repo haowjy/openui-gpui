@@ -8,7 +8,7 @@ use gpui_component::input::{Input, InputContentType, InputEvent, InputState, Tex
 use openui_gpui_lang::runtime::{Event, Runtime};
 use openui_gpui_lang::{Element, Map, Value, js};
 
-use super::{Field, current_value, form_name};
+use super::{Field, current_value};
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -187,17 +187,17 @@ impl<W: Widget> TextField<W> {
 /// The widget for a text control, synced with this render.
 fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape, rcx: &mut RenderCx) -> Entity<W> {
     let field = Field::of(el, component, rcx);
-    let raw = current_value(el, rcx.runtime(), form_name(rcx));
+    let raw = current_value(el, rcx.runtime(), rcx.form());
     let value = match &raw {
         Value::Null => SharedString::default(),
         Value::Str(s) => s.clone().into(),
         v => js::to_string(v).into(),
     };
-    if let Some(field) = &field
-        && !raw.is_null()
-        && !value.is_empty()
-    {
-        field.hydrate(Value::Str(value.to_string()), rcx);
+    if let Some(field) = &field {
+        field.validate(&raw, rcx);
+        if !raw.is_null() && !value.is_empty() {
+            field.hydrate(Value::Str(value.to_string()), rcx);
+        }
     }
     let placeholder = Props::of(el).text("placeholder").unwrap_or_default();
     let state = rcx.use_state(TextField::<W>::new);
@@ -262,7 +262,7 @@ impl Passwords {
                 }
             }
         }
-        let name = (el.name == "Form").then(|| props.text("name").filter(|s| !s.is_empty())).flatten();
+        let name = (el.name == "Form").then(|| super::form_name(el)).flatten();
         let form = name.as_deref().or(form);
         for v in el.props.values() {
             self.value(v, form);

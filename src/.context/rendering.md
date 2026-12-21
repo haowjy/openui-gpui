@@ -123,7 +123,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   `RuntimeHandle::hydrate_default(form, component, name, value, cx)` (deferred safely past render;
   skips fields already set and keeps them pristine). The scope
   also carries the form's validation errors (`rcx.form_validation()`): `FormControl` shows
-  them, and a primary `Button` that submits calls `forms::check_form` first.
+  them, and a primary `Button` that submits calls `forms::check_form` first. Each control records
+  its own error as it draws (`Field::validate`, with the value in the shape its rules check:
+  a single `Slider` as a number, a half-picked `DatePicker` range as null), so a control in a
+  closed tab never blocks a submit. `rcx.form()` is `None` for page level and for an unnamed
+  `Form`.
 - **Passwords never reach the assistant.** Before the view emits a `continue_conversation` or
   `open_url` event, `forms::Passwords` takes what was typed into every `Input(type: "password")`
   the page has drawn since its last reset out of `form_state` (its form field, or its

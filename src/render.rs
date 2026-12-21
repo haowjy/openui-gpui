@@ -184,10 +184,11 @@ pub struct RenderCx<'a> {
     used: HashSet<ElementKey>,
 }
 
-/// The form being rendered: its name, and the validation errors its fields show.
+/// The form being rendered: its name (`None` for an unnamed one, whose fields are page level),
+/// and the validation errors its fields show.
 #[derive(Clone)]
 pub(crate) struct FormScope {
-    pub name: SharedString,
+    pub name: Option<SharedString>,
     pub validation: Entity<FormValidation>,
 }
 
@@ -272,7 +273,7 @@ impl<'a> RenderCx<'a> {
 
     /// The form the element sits in (`Form(name, …)`), for `act` and `set_field`.
     pub fn form(&self) -> Option<&str> {
-        self.form.as_ref().map(|f| f.name.as_ref())
+        self.form.as_ref()?.name.as_deref()
     }
 
     /// The enclosing form's validation errors: fields show theirs, a primary button checks
