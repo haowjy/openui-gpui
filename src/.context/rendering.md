@@ -159,7 +159,9 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   and `CodeBlock`, Base's text view keeps selection and copy actions. The view-keyed
   highlighter in `components/syntax.rs` keeps grammar state for the stable
   lines of each fence and reparses only its provisional tail and new lines. Retain the callback
-  Arc across draws so Base can reuse highlights of untouched blocks.
+  Arc across draws so Base can reuse highlights of untouched blocks. On host surfaces with
+  inverted foreground colours, the explicit callback still uses the theme's syntax palette
+  instead of suppressing highlighting as Base's default callback would.
 
 ## Adding a component group
 
