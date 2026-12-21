@@ -1,6 +1,7 @@
 //! An input's validation rules (spec §5.4): `{ required: true, email: true, maxLength: 80 }`.
 
-use std::sync::LazyLock;
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 use regex::Regex;
 
@@ -47,12 +48,36 @@ fn rule_bound(arg: Option<&Value>) -> f64 {
     }
 }
 
+/// A `pattern` rule compiled: by `regex` when it can, else by `fancy_regex` for what JavaScript
+/// takes and `regex` doesn't (lookaround, backreferences).
+enum Pattern {
+    Plain(Regex),
+    Fancy(fancy_regex::Regex),
+}
+
+/// Patterns compiled so far, by their text (`None` for one that doesn't compile). A control
+/// checks its rules on every draw, and compiling a pattern costs far more than the check
+/// (~190 µs for a lookahead), so each is compiled once. Patterns come from replies, a handful
+/// per form; the cap only bounds a long session.
+static PATTERNS: LazyLock<Mutex<HashMap<String, Option<Pattern>>>> = LazyLock::new(Mutex::default);
+const MAX_PATTERNS: usize = 256;
+
 fn pattern_matches(pattern: &str, text: &str) -> Option<bool> {
-    if let Ok(re) = Regex::new(pattern) {
-        return Some(re.is_match(text));
+    let mut patterns = PATTERNS.lock().unwrap_or_else(|e| e.into_inner());
+    if !patterns.contains_key(pattern) {
+        if patterns.len() >= MAX_PATTERNS {
+            patterns.clear();
+        }
+        let compiled = match Regex::new(pattern) {
+            Ok(re) => Some(Pattern::Plain(re)),
+            Err(_) => fancy_regex::Regex::new(pattern).ok().map(Pattern::Fancy),
+        };
+        patterns.insert(pattern.to_string(), compiled);
     }
-    let re = fancy_regex::Regex::new(pattern).ok()?;
-    re.is_match(text).ok()
+    match patterns.get(pattern)?.as_ref()? {
+        Pattern::Plain(re) => Some(re.is_match(text)),
+        Pattern::Fancy(re) => re.is_match(text).ok(),
+    }
 }
 
 fn number_of(v: &Value) -> f64 {
