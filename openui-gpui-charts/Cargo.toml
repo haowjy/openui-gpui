@@ -1,0 +1,15 @@
+[package]
+name = "openui-gpui-charts"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+description = "Interactive multi-series charts for GPUI and gpui-component: bar, horizontal bar, line, area, radar, pie, radial, single stacked bar, and scatter/bubble charts."
+repository = "https://github.com/haowjy/openui-gpui"
+readme = "README.md"
+keywords = ["gpui", "charts", "dataviz", "plotting", "ui"]
+categories = ["gui", "visualization"]
+
+[dependencies]
+# gpui-component 0.13 is built on the `gpui-pre` fork of GPUI, not crates.io `gpui` 0.2.
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+gpui-component = "0.13.0"
