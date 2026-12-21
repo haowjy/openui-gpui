@@ -12,7 +12,7 @@ The header, the landing page, the OpenUI Lang panel and the composer are HTML; t
 is one GPUI canvas between them (`src/lib.rs`, `Transcript`).
 
 - **First paint.** The landing (headline, intro, prompt cards) is static HTML and shows before
-  the ~28 MB module arrives. Download progress is a line under the header. A card clicked early
+  the ~26 MB module (about 8.5 MB compressed) arrives. Download progress is a line under the header. A card clicked early
   is marked and starts once the renderer is ready.
 - **Scrolling is the browser's.** `#scroller` is a native scroll area whose `#track` is as tall
   as the transcript GPUI laid out (GPUI reports it through `launch`'s `layout` callback). The
@@ -89,15 +89,13 @@ experimental. `?fixture=release-notes` starts that card's question once the rend
 
 ## GitHub Pages
 
-The manual `web-demo.yml` workflow builds a static artifact and deploys it
-only when dispatched on the default branch. Set the repository's Pages
-source to **GitHub Actions** before dispatching it. Everything is loaded
+The demo is live at `https://haowjy.github.io/openui-gpui/`. The repository's
+Pages source is **GitHub Actions**, and the manual `web-demo.yml` workflow
+builds and deploys the site only when dispatched on the default branch:
+merging a change to the demo does not redeploy it. Everything is loaded
 relative to the page, including under the project path `/openui-gpui/`; no
-custom HTTP headers or domain are required. The repository README links the
-demo at `https://haowjy.github.io/openui-gpui/`; that link works only after
-this workflow has deployed once from the default branch.
+custom HTTP headers or domain are required.
 
-The canvas does not expose the rendered fixture widgets as semantic HTML.
-Before public launch, verify a browser and input-device matrix (touch scrolling
-of the transcript is untested on real devices), decide on a compressed download budget, and review
-image reliability and accessibility.
+The canvas does not expose the rendered fixture widgets as semantic HTML, so
+screen readers see only the page around it. Only Chrome has been tested:
+Safari, Firefox, touch scrolling and IME on real devices are not.
