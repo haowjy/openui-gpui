@@ -45,9 +45,7 @@ impl Stream {
         if !text.starts_with(&self.buf) {
             *self = Stream::default();
         }
-        let delta = text[self.buf.len()..].to_string();
-        self.buf.push_str(&delta);
-        self.result(complete, lib)
+        self.push(&text[self.buf.len()..], complete, lib)
     }
 
     pub fn text(&self) -> &str {
@@ -73,8 +71,9 @@ impl Stream {
     /// text is not copied or compared again on every chunk. The leading whitespace it keeps only
     /// completes empty statements, which `add` skips.
     fn refresh(&mut self) -> usize {
-        if self.buf.contains("```") {
-            // Fences decide over the whole text.
+        if self.buf[self.lines_end..].contains("```") {
+            // Completed lines before lines_end had no fence. Once a fence arrives this
+            // branch keeps lines_end there: fences decide over the whole text.
             let next = prepare(&self.buf);
             let prefix = &self.cleaned[..self.done_to.min(self.cleaned.len())];
             if !next.starts_with(prefix) {
