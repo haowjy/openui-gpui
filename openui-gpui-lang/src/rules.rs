@@ -29,7 +29,7 @@ fn empty(v: &Value) -> bool {
     match v {
         Value::Null => true,
         Value::Str(s) => s.is_empty(),
-        Value::List(l) => l.is_empty() || l.iter().any(|v| matches!(v, Value::Null)),
+        Value::List(l) => l.is_empty(),
         Value::Map(m) => match m.get("value") {
             Some(inner) => empty(inner),
             None => m.is_empty(),
@@ -136,4 +136,52 @@ pub fn check(value: &Value, rules: &[Rule]) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{check, parse};
+    use crate::value::Value;
+
+    fn rules(j: serde_json::Value) -> Vec<super::Rule> {
+        parse(&Value::from_json(&j))
+    }
+
+    fn fails(value: Value, j: serde_json::Value) -> bool {
+        check(&value, &rules(j)).is_some()
+    }
+
+    #[test]
+    fn required_fails_only_an_empty_list() {
+        let list = |j: serde_json::Value| Value::from_json(&j);
+        assert!(fails(list(json!([])), json!({ "required": true })));
+        assert!(!fails(list(json!([null, "x"])), json!({ "required": true })));
+        assert!(!fails(list(json!(["chip1", "chip2"])), json!({ "required": true })));
+    }
+
+    #[test]
+    fn bounds_read_numeric_strings_and_skip_the_rest() {
+        // JS's Number("abc") is NaN, which no value fails.
+        let bad = json!({ "min": "abc", "max": "xyz", "minLength": "nope", "maxLength": "nope" });
+        assert!(!fails(Value::Num(-5.0), bad.clone()));
+        assert!(!fails(Value::Str("hi".into()), bad));
+        let good = json!({ "min": "10", "maxLength": "3" });
+        assert!(fails(Value::Num(5.0), good.clone()));
+        assert!(fails(Value::Str("abcd".into()), good));
+    }
+
+    #[test]
+    fn patterns_take_js_lookaround_and_backreferences() {
+        let strong = json!({ "pattern": "^(?=.*[A-Z])(?=.*\\d).{8,}$" });
+        assert!(!fails(Value::Str("Abcdef12".into()), strong.clone()));
+        assert!(fails(Value::Str("abcdef12".into()), strong.clone()));
+        assert!(fails(Value::Str("ABCDEFGH".into()), strong));
+        let repeated = json!({ "pattern": "^(\\w+)-\\1$" });
+        assert!(!fails(Value::Str("foo-foo".into()), repeated.clone()));
+        assert!(fails(Value::Str("foo-bar".into()), repeated));
+        // A pattern that doesn't compile is skipped.
+        assert!(!fails(Value::Str("anything".into()), json!({ "pattern": "[unclosed" })));
+    }
 }

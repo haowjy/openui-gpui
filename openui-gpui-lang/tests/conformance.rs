@@ -97,7 +97,7 @@ fn summarize(v: &Value, ev: &Eval, lib: &Library) -> J {
                 .collect();
             json!({ "actions": actions })
         }
-        Value::Bind(t) => json!({ "$binding": t }),
+        Value::Bind(b) => json!({ "$binding": b.target }),
         other => other.to_json(),
     }
 }

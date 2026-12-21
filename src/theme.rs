@@ -1,6 +1,6 @@
 //! OpenUI visual theme preset matching `@openuidev/react-ui`'s `openui-defaults.scss`.
 //!
-//! Call [`apply_openui_theme`] (or [`apply_openui_light`] / [`apply_openui_dark`]) after
+//! Call [`apply_openui_theme`] after
 //! `gpui_component::init(cx)` to style [`gpui_component::Theme`] with OpenUI's neutral canvas,
 //! elevated card surfaces, royal blue primary accent, subtle alpha borders, and softer corner
 //! radii.
@@ -188,16 +188,6 @@ pub fn apply_openui_theme(mode: ThemeMode, cx: &mut App) {
         c.drag_border = accent_primary.opacity(0.65);
         c.drop_target = accent_primary.opacity(0.2);
     });
-}
-
-/// Apply OpenUI's light theme preset.
-pub fn apply_openui_light(cx: &mut App) {
-    apply_openui_theme(ThemeMode::Light, cx);
-}
-
-/// Apply OpenUI's dark theme preset.
-pub fn apply_openui_dark(cx: &mut App) {
-    apply_openui_theme(ThemeMode::Dark, cx);
 }
 
 /// Convert CSS `oklch(l c h / alpha)` directly to GPUI [`Hsla`] via Björn Ottosson's OKLab matrix.

@@ -19,7 +19,7 @@ use gpui_component::{
 };
 use openui_gpui_lang::{Element, Map, Value, js};
 
-use super::{Field, current_value, form_name};
+use super::{Field, current_value};
 use crate::components::icon::icon_of;
 use crate::components::markdown;
 use crate::render::{Props, Registry, RenderCx};
@@ -125,7 +125,11 @@ fn select(el: &Element, rcx: &mut RenderCx) -> AnyElement {
             Some(Choice { value, label })
         })
         .collect();
-    let value = match current_value(el, rcx.runtime(), form_name(rcx)) {
+    let current = current_value(el, rcx.runtime(), rcx.form());
+    if let Some(field) = &field {
+        field.validate(&current, rcx);
+    }
+    let value = match current {
         Value::Null => None,
         Value::Str(s) if s.is_empty() => None,
         v => Some(SharedString::from(js::to_string(&v))),
@@ -187,7 +191,10 @@ fn toggle_handler(
 
 fn check_box_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "CheckBoxGroup", rcx);
-    let value = current_value(el, rcx.runtime(), form_name(rcx));
+    let value = current_value(el, rcx.runtime(), rcx.form());
+    if let Some(field) = &field {
+        field.validate(&value, rcx);
+    }
     let items = toggle_items(el, &value);
     if items.is_empty() && !rcx.streaming() {
         return gpui::Empty.into_any_element();
@@ -215,7 +222,10 @@ fn check_box_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn switch_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "SwitchGroup", rcx);
-    let value = current_value(el, rcx.runtime(), form_name(rcx));
+    let value = current_value(el, rcx.runtime(), rcx.form());
+    if let Some(field) = &field {
+        field.validate(&value, rcx);
+    }
     let items = toggle_items(el, &value);
     if items.is_empty() && !rcx.streaming() {
         return gpui::Empty.into_any_element();
@@ -271,7 +281,10 @@ fn switch_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn radio_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "RadioGroup", rcx);
-    let selected = current_value(el, rcx.runtime(), form_name(rcx));
+    let selected = current_value(el, rcx.runtime(), rcx.form());
+    if let Some(field) = &field {
+        field.validate(&selected, rcx);
+    }
     let mut values = Vec::new();
     let mut radios = Vec::new();
     for (i, item) in Props::of(el).elements("items").enumerate() {
@@ -315,7 +328,10 @@ impl Selection {
     fn of(el: &Element, component: &'static str, default_type: &str, rcx: &mut RenderCx) -> Selection {
         let field = Field::of(el, component, rcx);
         let multiple = Props::of(el).str("type").unwrap_or(default_type) == "multiple";
-        let current = current_value(el, rcx.runtime(), form_name(rcx));
+        let current = current_value(el, rcx.runtime(), rcx.form());
+        if let Some(field) = &field {
+            field.validate(&current, rcx);
+        }
         if let Some(field) = &field
             && !current.is_null()
             && (Props::of(el).get("defaultValue").is_some() || !matches!(&current, Value::List(l) if l.is_empty()))

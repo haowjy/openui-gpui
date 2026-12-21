@@ -6,8 +6,8 @@ follows. Read this before adding a component group.
 ## The pipeline
 
 `OpenUiView` (`src/view.rs`) owns an `openui_gpui_lang::Stream` and `Runtime`. Every chunk re-parses
-the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
-(`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
+the reply (`Stream::set`, incremental while the text only grows), hands the program to the runtime, and recomputes the evaluated tree
+(`Runtime::tree`) once, not per frame: skeletons and the text fade animate, so the
 view re-renders every frame while they show. Those frames come from the animations themselves
 (`window.request_animation_frame` notifies the view), not from chunks.
 
@@ -29,6 +29,14 @@ either. `finish` re-parses the text as complete, so no pending value is left. `s
 last streaming parse: a complete one would drop a `Form` still waiting on its buttons, with
 what the person typed in it. Its pending values stay in the tree and draw as nothing once the
 view isn't streaming (`rcx.streaming()` is false), so no placeholder pulses on a stopped page.
+
+The view keeps the reply as received; every entry point (`push_chunk`, `finish`, `stop`,
+`set_source`) goes through one `load_text`. A reply with `]]>openui:` marker lines is a stored
+message: the program is its content (`message::read`), and its context, once per reply, restores
+a `KeptState` (the state the person changed and the query results read). The host gets the same
+type to store from `kept()` or `on_state_change`, and writes it with `KeptState::to_context`:
+`[state]` as React's chat stores it, plus the saved reads as a second element. Passwords are
+taken out of it in one place (`OpenUiView::changed_state`).
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to
@@ -58,7 +66,7 @@ inherits the last one's widgets.
 
 **Consequence for stateful widgets:** a widget that stops rendering (inside a closed accordion
 section or an unselected tab) loses its widget state. Keep the value the page depends on in the
-runtime (`RuntimeHandle::set_field` / `write`), and initialise the widget from it
+runtime (`RuntimeHandle::set_field` / `write_binding`), and initialise the widget from it
 (`rcx.runtime().field(form, name)`, `rcx.bound(el, prop)`). Widget state is view state only:
 cursor, focus, scroll, which tab is open.
 
@@ -103,19 +111,23 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 - **Actions run through the runtime.** `rcx.on_action(label, props.plan("action"))` gives a
   click handler that runs the plan (or, with none, sends the label to the assistant) in the
   enclosing form. Disable buttons while `rcx.streaming()`, as OpenUI's React renderer does.
-- **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(name)`, or as
-  `Value::Assign { target, expr }` for `$target = expr($value)` transforms; read its value with
-  `rcx.bound(el, "prop")`, and write with `rcx.binding(el, "prop")` +
-  `rcx.handle().write_binding(&binding, value, cx)` (or `rcx.handle().write(name, value, cx)` for
-  plain bindings).
+- **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(binding)`: its
+  `target`, and for `$target = expr($value)` its `transform`. Read its value with
+  `rcx.bound(el, "prop")`; write with `rcx.handle().write_binding(binding, value, cx)`, taking
+  `binding` from `props.binding("prop")`, so the transform applies to every control that writes,
+  a dismissed `Callout` or a closed `Modal` included.
 - **Forms.** `Form` scopes its subtree with `rcx.with_form(scope, ...)`: controls read
   `rcx.form()` and report with `RuntimeHandle::set_field(form, component, name, value, cx)`, or
-  `write_binding`/`write` when bound to `$name` (`components/forms/` does both through its
+  `write_binding` when bound to `$name` (`components/forms/` does both through its
   `Field`). To hydrate untouched `defaultValue`/`defaultChecked` once `!rcx.streaming()`, call
   `RuntimeHandle::hydrate_default(form, component, name, value, cx)` (deferred safely past render;
   skips fields already set and keeps them pristine). The scope
   also carries the form's validation errors (`rcx.form_validation()`): `FormControl` shows
-  them, and a primary `Button` that submits calls `forms::check_form` first.
+  them, and a primary `Button` that submits calls `forms::check_form` first. Each control records
+  its own error as it draws (`Field::validate`, with the value in the shape its rules check:
+  a single `Slider` as a number, a half-picked `DatePicker` range as null), so a control in a
+  closed tab never blocks a submit. `rcx.form()` is `None` for page level and for an unnamed
+  `Form`.
 - **Passwords never reach the assistant.** Before the view emits a `continue_conversation` or
   `open_url` event, `forms::Passwords` takes what was typed into every `Input(type: "password")`
   the page has drawn since its last reset out of `form_state` (its form field, or its
@@ -128,7 +140,13 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   is built in `rcx.use_state(|window, cx| ...)` (`cx` is the state's own `Context`, to create
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's
   value only when that value moved away from what the widget last matched, so a reset reaches
-  it but a later chunk never overwrites what the person is typing. See `forms/text.rs`.
+  it but a later chunk never overwrites what the person is typing. See `forms/text.rs`. A
+  sub-part with its own widget (a table cell's date picker) uses `rcx.use_part_state(part, ...)`.
+- **Keys reach bindings first.** GPUI runs key bindings before key-down listeners, and
+  gpui-component's `Root` binds Tab and Shift-Tab to moving focus, so `on_key_down("tab")` never
+  fires inside a `Root`. A component that uses Tab itself binds its own actions in a deeper key
+  context (`data/editable.rs`). A grid that moves a selection with arrows handles them only while
+  its own focus handle is focused, so an open calendar, menu or text edit inside it keeps them.
 - **Sections open where React opens them.** `Tabs` and `Accordion` show their first section
   from the first chunk, and a section the person picks stays picked. They don't follow the reply
   into the section being written: that made the view snap back to the first section when the

@@ -7,6 +7,9 @@ use std::sync::LazyLock;
 use indexmap::IndexMap;
 use regex::Regex;
 
+use crate::runtime::SavedRead;
+use crate::value::{Map, Value};
+
 pub const PREFIX: &str = "]]>openui:";
 
 static MARKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\]\]>openui:([a-z]+)(?:\?(.*))?$").unwrap());
@@ -26,33 +29,55 @@ pub struct Message {
     pub end: bool,
 }
 
-impl Message {
-    /// State map from the `context` section (`context.state`, or `context` itself when it is an
-    /// object without a `state` wrapper).
-    pub fn context_state(&self) -> Option<crate::value::Map> {
-        let obj = self.context.as_ref()?.as_object()?;
-        let state = match obj.get("state") {
-            Some(serde_json::Value::Object(s)) => s,
-            Some(_) => return None,
-            None => obj,
-        };
-        Some(state.iter().map(|(k, v)| (k.clone(), crate::value::Value::from_json(v))).collect())
+/// What a page keeps with its stored message: the state the person changed, and the query
+/// results it read (shown again, with when they were read, until live ones come).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct KeptState {
+    pub state: Map,
+    pub saved: IndexMap<String, SavedRead>,
+}
+
+impl KeptState {
+    /// As a message's `context`: `[state]`, as OpenUI's React chat stores an assistant message's
+    /// state, with the saved reads in a second element React leaves alone:
+    /// `[state, {"saved": {id: {args, atMs, value}}}]`.
+    pub fn to_context(&self) -> serde_json::Value {
+        let state = Value::Map(self.state.clone()).to_json();
+        if self.saved.is_empty() {
+            return serde_json::json!([state]);
+        }
+        let saved: serde_json::Map<String, serde_json::Value> = self
+            .saved
+            .iter()
+            .map(|(id, s)| {
+                let read = serde_json::json!({ "args": s.args.to_json(), "atMs": s.at_ms, "value": s.value.to_json() });
+                (id.clone(), read)
+            })
+            .collect();
+        serde_json::json!([state, { "saved": saved }])
     }
 
-    /// Saved query results from `context.saved` (if present).
-    pub fn context_saved(&self) -> IndexMap<String, crate::runtime::SavedRead> {
-        let mut out = IndexMap::new();
-        let Some(saved) = self.context.as_ref().and_then(|c| c.get("saved")).and_then(|s| s.as_object()) else {
-            return out;
+    /// From a message's `context`, written by [`to_context`](Self::to_context) or by React
+    /// (`[state]`, or the state object alone). `None` when it holds no state.
+    pub fn from_context(context: &serde_json::Value) -> Option<KeptState> {
+        let (state, rest) = match context {
+            serde_json::Value::Array(items) => (items.first()?.as_object()?, items.get(1)),
+            serde_json::Value::Object(state) => (state, None),
+            _ => return None,
         };
-        for (id, entry) in saved {
-            let Some(obj) = entry.as_object() else { continue };
-            let args = obj.get("args").map(crate::value::Value::from_json).unwrap_or(crate::value::Value::Null);
-            let at_ms = obj.get("atMs").or_else(|| obj.get("at_ms")).and_then(|v| v.as_u64()).unwrap_or(0);
-            let value = obj.get("value").map(crate::value::Value::from_json).unwrap_or(crate::value::Value::Null);
-            out.insert(id.clone(), crate::runtime::SavedRead { args, at_ms, value });
-        }
-        out
+        let state = state.iter().map(|(k, v)| (k.clone(), Value::from_json(v))).collect();
+        let saved = rest
+            .and_then(|r| r.get("saved"))
+            .and_then(serde_json::Value::as_object)
+            .into_iter()
+            .flatten()
+            .map(|(id, read)| {
+                let field = |k: &str| read.get(k).map_or(Value::Null, Value::from_json);
+                let at_ms = read.get("atMs").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                (id.clone(), SavedRead { args: field("args"), at_ms, value: field("value") })
+            })
+            .collect();
+        Some(KeptState { state, saved })
     }
 }
 
@@ -228,6 +253,20 @@ mod tests {
         assert_eq!(m.context, Some(ctx));
         assert_eq!(m.attributes["library"], "my-lib@1");
         assert!(m.end);
+    }
+
+    #[test]
+    fn kept_state_round_trips_through_the_context() {
+        let mut kept = KeptState::default();
+        kept.state.insert("$tab".into(), Value::Str("b".into()));
+        kept.saved.insert("q".into(), SavedRead { args: Value::Null, at_ms: 7, value: Value::Num(1.0) });
+        let text = write("root = Stack([])", Some(&kept.to_context()), &IndexMap::new(), true);
+        let context = read(&text, false).context.unwrap();
+        assert_eq!(KeptState::from_context(&context), Some(kept));
+        // React's own `[state]` reads as state alone.
+        let react = KeptState::from_context(&serde_json::json!([{ "$tab": "c" }])).unwrap();
+        assert_eq!(react.state["$tab"], Value::Str("c".into()));
+        assert!(react.saved.is_empty());
     }
 
     #[test]

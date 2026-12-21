@@ -1,14 +1,17 @@
-//! System prompt generator and OpenUI Gateway config emitter, matching
-//! `@openuidev/lang-core`'s `generateSystemPrompt` without requiring Node or Zod.
+//! The system prompt for a library and OpenUI Gateway's config block, as
+//! `@openuidev/lang-core` 1.3.0's `generateSystemPrompt` writes them, without Node or Zod.
+//! The standard library's output is pinned byte for byte to the vendored `assets/`.
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use indexmap::IndexMap;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as J;
 
 use crate::library::{CallDef, Kind, Library, format_signature};
+use crate::ordered::OJ;
 
 /// Tool schema for prompt generation — describes a tool the LLM can call via `Query()`/`Mutation()`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -34,7 +37,7 @@ impl ToolSpec {
     }
 }
 
-/// Options for [`generate_system_prompt`] / [`Library::prompt`].
+/// Options for [`Library::prompt`] and [`Library::gateway_config`].
 #[derive(Clone, Debug, Default)]
 pub struct PromptOptions {
     pub tools: Vec<ToolSpec>,
@@ -52,10 +55,6 @@ pub struct PromptOptions {
     /// Tool-specific examples (`Query`/`Mutation` patterns).
     pub tool_examples: Vec<String>,
     pub additional_rules: Vec<String>,
-    /// Emit OpenUI Gateway's `]]>openui:config` block instead of a locally generated prompt.
-    pub cloud: bool,
-    /// Extra prose appended after the `]]>openui:config` block when `cloud` is true.
-    pub instructions: Option<String>,
 }
 
 const PREAMBLE: &str = "You are an AI assistant that responds using openui-lang, a declarative UI language. Your ENTIRE response must be valid openui-lang code — no markdown, no explanations, just openui-lang.";
@@ -164,13 +163,22 @@ const BUILTIN_FUNCTION_LINES: &[&str] = &[
 fn builtin_step_lines(tool_calls: bool, bindings: bool) -> Vec<(&'static str, &'static str)> {
     let mut out = Vec::new();
     if tool_calls {
-        out.push(("Run", "@Run(ref: any) — Execute a Mutation or re-fetch a Query"));
+        out.push((
+            "Run",
+            "@Run(ref: Query | Mutation) — Execute a Mutation or re-fetch a Query (ref must be a declared Query/Mutation)",
+        ));
     }
-    out.push(("ToAssistant", "@ToAssistant(message: string, context?: any) — Send message to the assistant"));
-    out.push(("OpenUrl", "@OpenUrl(url: string) — Open a URL"));
+    out.push((
+        "ToAssistant",
+        "@ToAssistant(message: string, context?: any) — Send a message to the assistant (for conversational buttons like \"Tell me more\", \"Explain this\"). The optional context is any value (object, array, string, number) passed to the assistant as hidden data, e.g. @ToAssistant(\"Show details\", {orderId: 42})",
+    ));
+    out.push(("OpenUrl", "@OpenUrl(url: string) — Navigate to a URL"));
     if bindings {
-        out.push(("Set", "@Set(variable: any, value: any) — Set a $variable to a new value"));
-        out.push(("Reset", "@Reset(variable: any) — Reset one or more $variables to their declared defaults"));
+        out.push(("Set", "@Set(variable: $variable, value: any) — Set a $variable to a specific value"));
+        out.push((
+            "Reset",
+            "@Reset(variable: $variable) — Reset $variables to their declared defaults; pass several to reset each (e.g. @Reset($title, $priority) restores $title=\"\" and $priority=\"medium\")",
+        ));
     }
     out
 }
@@ -581,89 +589,35 @@ fn important_rules(root_name: &str, tool_calls: bool, bindings: bool) -> String 
     )
 }
 
-fn synthesize_chat_library(lib: &Library) -> J {
-    let mut obj = match lib.spec.to_json() {
-        J::Object(mut map) => {
-            map.remove("components");
-            map
-        }
-        _ => serde_json::Map::new(),
-    };
-    if !lib.id.is_empty() {
-        obj.insert("id".into(), J::String(lib.id.clone()));
-    }
-    if !lib.version.is_empty() {
-        obj.insert("version".into(), J::String(lib.version.clone()));
-    }
-    if let Some(root) = &lib.root {
-        obj.insert("root".into(), J::String(root.clone()));
-    }
-    if !lib.component_groups.is_empty() {
-        obj.insert("componentGroups".into(), serde_json::to_value(&lib.component_groups).unwrap_or(J::Null));
-    }
-    if !obj.contains_key("schema") && !lib.components.is_empty() {
-        let mut defs = serde_json::Map::new();
-        let mut props = serde_json::Map::new();
-        for (name, comp) in &lib.components {
-            let mut comp_props = serde_json::Map::new();
-            let mut req = Vec::new();
-            for p in &comp.params {
-                comp_props.insert(p.name.clone(), p.schema.clone().unwrap_or_else(|| serde_json::json!({})));
-                if p.required {
-                    req.push(J::String(p.name.clone()));
-                }
-            }
-            let mut def = serde_json::Map::new();
-            def.insert("type".into(), J::String("object".into()));
-            def.insert("properties".into(), J::Object(comp_props));
-            if !req.is_empty() {
-                def.insert("required".into(), J::Array(req));
-            }
-            if !comp.description.is_empty() {
-                def.insert("description".into(), J::String(comp.description.clone()));
-            }
-            defs.insert(name.clone(), J::Object(def));
-            props.insert(name.clone(), serde_json::json!({ "$ref": format!("#/$defs/{name}") }));
-        }
-        let mut schema = serde_json::Map::new();
-        schema.insert("$defs".into(), J::Object(defs));
-        schema.insert("properties".into(), J::Object(props));
-        obj.insert("schema".into(), J::Object(schema));
-    }
-    J::Object(obj)
-}
-
-fn generate_cloud_config(lib: &Library, options: &PromptOptions) -> String {
-    let mut config = serde_json::Map::new();
-    config.insert("chatLibrary".into(), synthesize_chat_library(lib));
-    let mut prompt_opts = serde_json::Map::new();
+/// OpenUI Gateway's config block: the library's spec without its prompt entries
+/// (`components`), and the prompt options the Gateway reads.
+pub(crate) fn gateway_config(lib: &Library, options: &PromptOptions, instructions: Option<&str>) -> String {
+    let mut chat_library = lib.spec.as_object().cloned().unwrap_or_default();
+    chat_library.shift_remove("components");
+    let strings = |v: &[String]| OJ::List(v.iter().cloned().map(OJ::Str).collect());
+    let mut prompt_options = IndexMap::new();
     if !options.examples.is_empty() {
-        prompt_opts.insert("examples".into(), serde_json::to_value(&options.examples).unwrap_or(J::Null));
+        prompt_options.insert("examples".to_string(), strings(&options.examples));
     }
     if let Some(preamble) = options.preamble.as_ref().filter(|p| !p.is_empty()) {
-        prompt_opts.insert("preamble".into(), J::String(preamble.clone()));
+        prompt_options.insert("preamble".to_string(), OJ::Str(preamble.clone()));
     }
     if !options.additional_rules.is_empty() {
-        prompt_opts
-            .insert("additionalRules".into(), serde_json::to_value(&options.additional_rules).unwrap_or(J::Null));
+        prompt_options.insert("additionalRules".to_string(), strings(&options.additional_rules));
     }
-    if !prompt_opts.is_empty() {
-        config.insert("systemPromptOptions".into(), J::Object(prompt_opts));
+    let mut config = IndexMap::from([("chatLibrary".to_string(), OJ::Obj(chat_library))]);
+    if !prompt_options.is_empty() {
+        config.insert("systemPromptOptions".to_string(), OJ::Obj(prompt_options));
     }
-    let block = format!("{CLOUD_CONFIG_MARKER}{}", J::Object(config));
-    match &options.instructions {
+    let block = format!("{CLOUD_CONFIG_MARKER}{}", serde_json::to_string(&OJ::Obj(config)).unwrap_or_default());
+    match instructions {
         Some(extra) if !extra.is_empty() => format!("{block}\n{extra}"),
         _ => block,
     }
 }
 
-/// Generates a system prompt for `lib` with `options`, or OpenUI Gateway's `]]>openui:config`
-/// block when `options.cloud` is true.
-pub fn generate_system_prompt(lib: &Library, options: &PromptOptions) -> String {
-    if options.cloud {
-        return generate_cloud_config(lib, options);
-    }
-
+/// The system prompt for `lib` with `options`.
+pub(crate) fn system_prompt(lib: &Library, options: &PromptOptions) -> String {
     let root_name = lib.root.as_deref().unwrap_or("Root");
     let has_tools = !options.tools.is_empty();
     let tool_calls = options.tool_calls.unwrap_or(has_tools);

@@ -32,7 +32,7 @@ struct ModalState {
 
 fn modal(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let binding = props.binding("open").map(str::to_string);
+    let binding = props.binding("open").cloned();
     let open = match rcx.bound(el, "open") {
         Value::Bool(b) => b,
         Value::Str(s) => s == "true",
@@ -52,7 +52,7 @@ fn modal(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
     let handle = rcx.handle();
     let close = move |_: &mut Window, cx: &mut App| match &binding {
-        Some(name) => handle.write(name, Value::Bool(false), cx),
+        Some(binding) => handle.write_binding(binding, Value::Bool(false), cx),
         None => state.update(cx, |s, cx| {
             s.dismissed = true;
             cx.notify();

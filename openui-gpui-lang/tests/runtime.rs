@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
-use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead};
+use openui_gpui_lang::message::KeptState;
+use openui_gpui_lang::problem::Source;
+use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead, ToolError};
 use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
 
@@ -18,7 +20,8 @@ fn library() -> Library {
 
 fn stat(rt: &Runtime) -> Value {
     let (tree, problems) = rt.tree();
-    assert!(problems.is_empty(), "{problems:?}");
+    // Failed fetches are some tests' subject; anything else is a broken program.
+    assert!(problems.iter().all(|p| p.source == Source::Query), "{problems:?}");
     let tree = tree.unwrap();
     let Value::List(children) = &tree.props["children"] else { panic!() };
     let Value::Element(stat) = &children[0] else { panic!() };
@@ -29,6 +32,33 @@ fn rows(states: &[&str]) -> Value {
     let rows: Vec<Value> =
         states.iter().map(|s| Value::Map(Map::from_iter([("state".to_string(), Value::Str(s.to_string()))]))).collect();
     Value::Map(Map::from_iter([("rows".to_string(), Value::List(rows))]))
+}
+
+fn json(j: serde_json::Value) -> Value {
+    Value::from_json(&j)
+}
+
+/// The `value` prop of each child of the root `Stack`.
+fn metrics(rt: &Runtime) -> Vec<Value> {
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    children
+        .iter()
+        .map(|c| match c {
+            Value::Element(e) => e.props["value"].clone(),
+            _ => Value::Null,
+        })
+        .collect()
+}
+
+/// Each fetch's id and statement.
+fn asked(fx: &[Effect]) -> Vec<(u64, String)> {
+    fx.iter()
+        .filter_map(|e| match e {
+            Effect::Fetch { id, statement, .. } => Some((*id, statement.clone())),
+            _ => None,
+        })
+        .collect()
 }
 
 fn fetches(fx: &[Effect]) -> Vec<(u64, Value)> {
@@ -46,7 +76,7 @@ fn saved_values_show_until_live_ones_come() {
     let mut rt = Runtime::new(lib.clone());
     let saved =
         [("runs".to_string(), SavedRead { args: Value::Null, at_ms: 1, value: rows(&["failed", "failed", "done"]) })];
-    rt.restore(&Map::new(), saved.into_iter().collect());
+    rt.restore(KeptState { state: Map::new(), saved: saved.into_iter().collect() });
     let fx = rt.set_program(parse(PROGRAM, &lib), Reply::Ended);
     assert_eq!(stat(&rt), Value::Num(2.0), "saved values before the fetch");
     let (id, _) = fetches(&fx)[0].clone();
@@ -211,4 +241,205 @@ $bad_list = [@Set($n, 2)]"#;
     let p_static = parse(r#"root = Stack([Metric(@ToAssistant("hi"), 1)])"#, &lib);
     let p_dynamic = parse("root = Stack([Metric(@ToAssistant($x), 1)])\n$x = \"hi\"", &lib);
     assert_eq!(p_static.errors.len(), p_dynamic.errors.len(), "{:?} vs {:?}", p_static.errors, p_dynamic.errors);
+}
+
+#[test]
+fn queries_asking_the_same_share_one_fetch() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([Metric("A", q1.v), Metric("B", q2.v)])
+q1 = Query("fetch_a", {b: 2, a: 1}, {v: 0})
+q2 = Query("fetch_a", {a: 1, b: 2}, {v: 0})"#;
+    let mut rt = Runtime::new(lib.clone());
+    let fs = asked(&rt.set_program(parse(prog, &lib), Reply::Ended));
+    assert_eq!(fs.len(), 1, "{fs:?}");
+    assert!(rt.query_status("q1").0 && rt.query_status("q2").0);
+    rt.deliver(fs[0].0, Ok(json(serde_json::json!({ "v": 7 }))), 100);
+    assert_eq!(metrics(&rt), [Value::Num(7.0), Value::Num(7.0)]);
+    assert!(!rt.queries_loading());
+}
+
+#[test]
+fn a_reader_is_loading_while_the_query_it_reads_fetches() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([Metric("C", q3.v)])
+q1 = Query("fetch_a", {}, {v: 0})
+q3 = Query("fetch_c", {parent: q1.v}, {v: 0})"#;
+    let mut rt = Runtime::new(lib.clone());
+    let fs = asked(&rt.set_program(parse(prog, &lib), Reply::Ended));
+    assert_eq!(fs.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(), ["q1"]);
+    assert!(rt.query_status("q3").0, "waits on q1, which is fetching");
+    let fs = asked(&rt.deliver(fs[0].0, Ok(json(serde_json::json!({ "v": 7 }))), 100));
+    assert_eq!(fs.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(), ["q3"]);
+}
+
+/// A query whose tool is `null` never fetches, so a query reading it isn't loading, whichever
+/// statement comes first.
+#[test]
+fn a_reader_of_a_query_that_never_fetches_is_not_loading() {
+    let lib = Arc::new(library());
+    let a = r#"a = Query($t, {}, {id: null})"#;
+    let b = r#"b = Query("details", {id: a.id}, {rows: []})"#;
+    for prog in [format!("root = Stack([])\n$t = null\n{a}\n{b}"), format!("root = Stack([])\n$t = null\n{b}\n{a}")] {
+        let mut rt = Runtime::new(lib.clone());
+        let fs = asked(&rt.set_program(parse(&prog, &lib), Reply::Ended));
+        assert!(fs.is_empty(), "{fs:?}");
+        assert!(!rt.queries_loading(), "{prog}");
+        assert_eq!(rt.query_status("b"), (false, false), "{prog}");
+    }
+}
+
+#[test]
+fn retry_failed_fetches_only_the_failed_queries() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([Metric("A", q1.v), Metric("D", q4.v)])
+q1 = Query("fetch_a", {}, {v: 0})
+q4 = Query("fetch_d", {}, {v: 0})"#;
+    let mut rt = Runtime::new(lib.clone());
+    let fs = asked(&rt.set_program(parse(prog, &lib), Reply::Ended));
+    rt.deliver(fs[0].0, Ok(json(serde_json::json!({ "v": 1 }))), 10);
+    rt.deliver(fs[1].0, Err(ToolError::Failed("timeout".into())), 10);
+    assert_eq!(rt.query_status("q4"), (false, true));
+    let retry = asked(&rt.retry_failed());
+    assert_eq!(retry.iter().map(|f| f.1.as_str()).collect::<Vec<_>>(), ["q4"]);
+    assert_eq!(rt.query_status("q4"), (true, false), "the failure clears while it retries");
+    rt.deliver(retry[0].0, Ok(json(serde_json::json!({ "v": 4 }))), 20);
+    assert!(rt.problems().is_empty());
+    assert_eq!(metrics(&rt), [Value::Num(1.0), Value::Num(4.0)]);
+}
+
+/// A failed fetch for new args leaves the old answer on the query that asked, but never answers
+/// another query asking the new args.
+#[test]
+fn a_failed_fetch_never_answers_with_the_previous_args() {
+    let lib = Arc::new(library());
+    let one = r#"root = Stack([Metric("A", q1.v), Metric("B", q2.v)])
+$a = 1
+q1 = Query("fetch_a", {x: $a}, {v: 0})"#;
+    let mut rt = Runtime::new(lib.clone());
+    let fs = asked(&rt.set_program(parse(one, &lib), Reply::Ended));
+    rt.deliver(fs[0].0, Ok(json(serde_json::json!({ "v": 111 }))), 10);
+    let fs = asked(&rt.write("$a", Value::Num(2.0)));
+    rt.deliver(fs[0].0, Err(ToolError::Failed("down".into())), 20);
+    let two = format!("{one}\nq2 = Query(\"fetch_a\", {{x: 2}}, {{v: 0}})");
+    rt.set_program(parse(&two, &lib), Reply::Ended);
+    assert_eq!(metrics(&rt), [Value::Num(111.0), Value::Num(0.0)]);
+    assert_eq!(rt.query_status("q2"), (false, true), "q2 shares the failure");
+}
+
+#[test]
+fn reactive_assignment_transform_evaluates_with_dollar_value() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([Input("price", "Price", $cents = $value * 100), Metric("Cents", $cents)])
+$cents = 500"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, problems) = rt.tree();
+    assert!(problems.is_empty(), "{problems:?}");
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(input) = &children[0] else { panic!() };
+    let Value::Bind(binding) = input.props["value"].clone() else { panic!("{:?}", input.props["value"]) };
+    assert!(binding.target == "$cents" && binding.transform.is_some(), "{binding:?}");
+
+    // Write raw value 12 -> $cents becomes 1200.
+    let fx = rt.write_binding(&binding, Value::Num(12.0));
+    assert!(fx.contains(&Effect::Redraw));
+    assert_eq!(rt.store().get("$cents"), Some(&Value::Num(1200.0)));
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(metric) = &children[1] else { panic!() };
+    assert_eq!(metric.props["value"], Value::Num(1200.0));
+}
+
+#[test]
+fn mutation_errors_appear_in_problems_and_clear_on_retry() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([btn, Metric("Status", save.status)])
+save = Mutation("save_item", {name: "x"})
+btn = Button("Save", @Run(save))"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(btn) = &children[0] else { panic!() };
+    let Value::Plan(plan) = &btn.props["action"] else { panic!() };
+
+    let fx = rt.act("Save", None, Some(plan));
+    let fs = asked(&fx);
+    assert_eq!(fs.len(), 1);
+    let id = fs[0].0;
+
+    rt.deliver(id, Err(ToolError::Failed("permission denied".into())), 100);
+    let (_, problems) = rt.tree();
+    assert!(problems.iter().any(|p| p.source == Source::Mutation && p.message == "permission denied"), "{problems:?}");
+
+    // Re-running clears the problem immediately while loading and stays clear on success.
+    let fx2 = rt.act("Save", None, Some(plan));
+    let id2 = asked(&fx2)[0].0;
+    assert!(rt.problems().iter().all(|p| p.source != Source::Mutation));
+    rt.deliver(id2, Ok(Value::Bool(true)), 200);
+    assert!(rt.problems().is_empty());
+}
+
+#[test]
+fn concurrent_mutations_keep_independent_continuation_chains() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([b1, b2])
+$a = 0
+$b = 0
+m1 = Mutation("op1", {})
+m2 = Mutation("op2", {})
+b1 = Button("One", Action([@Run(m1), @Set($a, 1)]))
+b2 = Button("Two", Action([@Run(m2), @Set($b, 2)]))"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(b1) = &children[0] else { panic!() };
+    let Value::Element(b2) = &children[1] else { panic!() };
+    let Value::Plan(p1) = &b1.props["action"] else { panic!() };
+    let Value::Plan(p2) = &b2.props["action"] else { panic!() };
+
+    let id1 = asked(&rt.act("One", None, Some(p1)))[0].0;
+    let id2 = asked(&rt.act("Two", None, Some(p2)))[0].0;
+    assert_ne!(id1, id2);
+
+    // Deliver m2 first, then m1: both continuation steps run cleanly without clobbering.
+    rt.deliver(id2, Ok(Value::Null), 10);
+    assert_eq!(rt.store().get("$b"), Some(&Value::Num(2.0)));
+    assert_eq!(rt.store().get("$a"), Some(&Value::Num(0.0)));
+
+    rt.deliver(id1, Ok(Value::Null), 20);
+    assert_eq!(rt.store().get("$a"), Some(&Value::Num(1.0)));
+    assert_eq!(rt.store().get("$b"), Some(&Value::Num(2.0)));
+}
+
+#[test]
+fn hydrated_defaults_stay_pristine_and_never_overwrite() {
+    let lib = Arc::new(library());
+    let mut rt = Runtime::new(lib);
+
+    // A hydrated default is stored as pristine: not a change the person made.
+    assert!(rt.hydrate_default(None, "Input", "email", Value::Str("a@b.com".into())));
+    assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
+    assert!(rt.store().changed().is_empty(), "hydrated default stays pristine");
+
+    // Re-hydrating does not overwrite existing value.
+    assert!(!rt.hydrate_default(None, "Input", "email", Value::Str("other@b.com".into())));
+    assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
+
+    // A user edit marks it changed.
+    rt.set_field(None, "Input", "email", Value::Str("user@b.com".into()));
+    assert!(rt.store().changed().contains_key("email"));
+
+    // Hydrating into a named form preserves user edits in that form.
+    assert!(rt.hydrate_default(Some("f1"), "Select", "role", Value::Str("eng".into())));
+    assert!(rt.store().changed().get("f1").is_none(), "named form with only defaults stays pristine");
+    rt.set_field(Some("f1"), "Input", "name", Value::Str("Alice".into()));
+    assert!(rt.store().changed().contains_key("f1"));
+    assert!(!rt.hydrate_default(Some("f1"), "Input", "name", Value::Str("Default".into())));
+    assert_eq!(rt.field(Some("f1"), "name"), Value::Str("Alice".into()));
 }

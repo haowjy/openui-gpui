@@ -3,14 +3,15 @@
 //! library has.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
+use std::fmt;
+use std::sync::{Arc, LazyLock};
 
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::Value as J;
 
 use crate::ordered::OJ;
-use crate::value::Value;
+use crate::value::{Map, Value};
 
 /// One positional param of a component, function or action.
 #[derive(Clone, Debug)]
@@ -31,8 +32,11 @@ pub enum Kind {
     Action,
 }
 
+/// A library function's implementation: its args by param name in, its value or an error out.
+pub type LibFn = Arc<dyn Fn(&Map) -> Result<Value, String> + Send + Sync>;
+
 /// A call the runtime knows: a built-in, or a library function or action.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct CallDef {
     pub kind: Kind,
     pub params: Vec<Param>,
@@ -44,6 +48,21 @@ pub struct CallDef {
     pub returns: Option<J>,
     pub description: String,
     pub signature: String,
+    /// A library function's implementation; `@Name(...)` without one is a problem.
+    pub run: Option<LibFn>,
+}
+
+impl fmt::Debug for CallDef {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.debug_struct("CallDef")
+            .field("kind", &self.kind)
+            .field("params", &self.params)
+            .field("builtin", &self.builtin)
+            .field("lazy", &self.lazy)
+            .field("signature", &self.signature)
+            .field("run", &self.run.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// A named group of components for system prompt organization.
@@ -119,6 +138,7 @@ static BUILTINS: LazyLock<IndexMap<String, CallDef>> = LazyLock::new(|| {
         returns: None,
         description: String::new(),
         signature: String::new(),
+        run: None,
     };
     let mut calls = IndexMap::new();
     for (name, params) in BUILTIN_FUNCTIONS {
@@ -152,25 +172,28 @@ impl Library {
         Library { calls: BUILTINS.clone(), ..Library::default() }
     }
 
-    /// Starts building a new custom library from the built-ins.
+    /// Starts building a new library: the built-ins and nothing else.
     pub fn builder() -> LibraryBuilder {
-        LibraryBuilder { library: Library::builtins() }
+        LibraryBuilder { spec: OJ::Obj(IndexMap::new()), runs: IndexMap::new() }
     }
 
-    /// Starts extending this library with added, overridden, or removed components/functions/actions.
+    /// Starts a new library from this one, to add, replace or remove components, functions and
+    /// actions.
     pub fn extend(&self) -> LibraryBuilder {
-        LibraryBuilder { library: self.clone() }
+        let runs = self.calls.iter().filter_map(|(name, c)| Some((name.clone(), c.run.clone()?))).collect();
+        LibraryBuilder { spec: self.spec.clone(), runs }
     }
 
-    /// Generates the system prompt for this library (or OpenUI Gateway's `]]>openui:config` block
-    /// when `options.cloud` is true).
+    /// The system prompt that teaches a model this library.
     pub fn prompt(&self, options: &crate::prompt::PromptOptions) -> String {
-        crate::prompt::generate_system_prompt(self, options)
+        crate::prompt::system_prompt(self, options)
     }
 
-    /// Alias for [`Library::prompt`].
-    pub fn generate_system_prompt(&self, options: &crate::prompt::PromptOptions) -> String {
-        crate::prompt::generate_system_prompt(self, options)
+    /// OpenUI Gateway's `]]>openui:config` block for this library: the Gateway assembles the
+    /// prompt itself from the spec and `options`' examples, preamble and additional rules, then
+    /// `instructions` follow the block.
+    pub fn gateway_config(&self, options: &crate::prompt::PromptOptions, instructions: Option<&str>) -> String {
+        crate::prompt::gateway_config(self, options, instructions)
     }
 
     /// A library from its LibrarySpec JSON text (`{id, version, root, schema, components, …}`).
@@ -261,6 +284,7 @@ impl Library {
                         returns: f.get("returns").map(OJ::to_json),
                         description,
                         signature,
+                        run: None,
                     },
                 );
             }
@@ -380,219 +404,258 @@ pub fn default_of(schema: &J) -> Option<Value> {
     schema.as_object()?.get("default").map(Value::from_json)
 }
 
-/// Builder for creating a custom [`Library`] or extending an existing one in pure Rust.
-#[derive(Clone, Debug)]
+/// Builds a [`Library`] by editing its LibrarySpec: every component, function, action and group
+/// is written into the spec, and [`build`](Self::build) compiles the spec, so the parser, the
+/// prompt and the Gateway config all read the same library.
+#[derive(Clone)]
 pub struct LibraryBuilder {
-    library: Library,
+    spec: OJ,
+    /// Function implementations, by name: closures the spec can't hold.
+    runs: IndexMap<String, LibFn>,
 }
 
 impl LibraryBuilder {
     pub fn id(mut self, id: impl Into<String>) -> Self {
-        self.library.id = id.into();
+        self.top().insert("id".into(), OJ::Str(id.into()));
         self
     }
 
     pub fn version(mut self, version: impl Into<String>) -> Self {
-        self.library.version = version.into();
+        self.top().insert("version".into(), OJ::Str(version.into()));
         self
     }
 
     pub fn root(mut self, root: impl Into<String>) -> Self {
-        self.library.root = Some(root.into());
+        self.top().insert("root".into(), OJ::Str(root.into()));
         self
     }
 
-    /// Adds or replaces a component definition.
-    pub fn component(mut self, name: impl Into<String>, component: Component) -> Self {
-        self.library.components.insert(name.into(), component);
-        self
-    }
-
-    /// Adds or replaces a component using a [`ComponentBuilder`].
+    /// Adds or replaces a component.
     pub fn component_with(
         mut self,
         name: impl Into<String>,
         build: impl FnOnce(ComponentBuilder) -> ComponentBuilder,
     ) -> Self {
         let name = name.into();
-        let comp = build(ComponentBuilder::new(&name)).build();
-        self.library.components.insert(name, comp);
+        let c = build(ComponentBuilder { params: Vec::new(), description: String::new(), signature: None });
+        let signature = c.signature.unwrap_or_else(|| format_signature(&name, &c.params, None));
+        let mut def = object_schema(&c.params);
+        if !c.description.is_empty()
+            && let OJ::Obj(d) = &mut def
+        {
+            d.insert("description".into(), OJ::Str(c.description.clone()));
+        }
+        object(self.schema(), "$defs").insert(name.clone(), def);
+        object(self.schema(), "properties")
+            .insert(name.clone(), OJ::obj([("$ref", OJ::from(format!("#/$defs/{name}")))]));
+        object(self.top(), "components").insert(name, prompt_entry(signature, c.description));
         self
     }
 
-    /// Removes a component by name (and from any component groups).
+    /// Removes a component, and its name from every component group.
     pub fn remove_component(mut self, name: &str) -> Self {
-        self.library.components.shift_remove(name);
-        for group in &mut self.library.component_groups {
-            group.components.retain(|c| c != name);
+        object(self.top(), "components").shift_remove(name);
+        for key in ["$defs", "properties"] {
+            object(self.schema(), key).shift_remove(name);
+        }
+        if let Some(OJ::List(required)) = self.schema().get_mut("required") {
+            required.retain(|r| r.as_str() != Some(name));
+        }
+        if let Some(OJ::List(groups)) = self.top().get_mut("componentGroups") {
+            for group in groups {
+                if let OJ::Obj(g) = group
+                    && let Some(OJ::List(members)) = g.get_mut("components")
+                {
+                    members.retain(|m| m.as_str() != Some(name));
+                }
+            }
         }
         self
     }
 
-    /// Adds or replaces a component group for system prompt organization.
+    /// Adds or replaces a component group, which orders and annotates the prompt.
     pub fn group(mut self, group: ComponentGroup) -> Self {
-        if let Some(existing) = self.library.component_groups.iter_mut().find(|g| g.name == group.name) {
-            *existing = group;
-        } else {
-            self.library.component_groups.push(group);
+        let mut entry = IndexMap::from([
+            ("name".to_string(), OJ::Str(group.name.clone())),
+            ("components".to_string(), OJ::List(group.components.into_iter().map(OJ::Str).collect())),
+        ]);
+        if !group.notes.is_empty() {
+            entry.insert("notes".into(), OJ::List(group.notes.into_iter().map(OJ::Str).collect()));
+        }
+        let groups = self.top().entry("componentGroups".to_string()).or_insert_with(|| OJ::List(Vec::new()));
+        if let OJ::List(groups) = groups {
+            let at = groups.iter().position(|g| g.get("name").and_then(OJ::as_str) == Some(group.name.as_str()));
+            match at {
+                Some(i) => groups[i] = OJ::Obj(entry),
+                None => groups.push(OJ::Obj(entry)),
+            }
         }
         self
     }
 
-    /// Adds or replaces a custom library function (`@Name(...)`).
-    pub fn function(mut self, name: impl Into<String>, build: impl FnOnce(CallBuilder) -> CallBuilder) -> Self {
-        let name = name.into();
-        let def = build(CallBuilder::new(&name, Kind::Function)).build();
-        self.library.calls.insert(name, def);
+    /// Adds or replaces a library function (`@Name(...)`), implemented by the closure given to
+    /// [`CallBuilder::run`].
+    pub fn function(self, name: impl Into<String>, build: impl FnOnce(CallBuilder) -> CallBuilder) -> Self {
+        self.call(name.into(), "functions", build)
+    }
+
+    /// Adds or replaces a library action (`@Name(...)`): running it emits an event of that name.
+    pub fn action(self, name: impl Into<String>, build: impl FnOnce(CallBuilder) -> CallBuilder) -> Self {
+        self.call(name.into(), "actions", build)
+    }
+
+    fn call(mut self, name: String, key: &str, build: impl FnOnce(CallBuilder) -> CallBuilder) -> Self {
+        let c = build(CallBuilder { params: Vec::new(), returns: None, description: String::new(), run: None });
+        let signature = format_signature(&name, &c.params, c.returns.as_ref());
+        let mut def = IndexMap::from([
+            ("description".to_string(), OJ::Str(c.description.clone())),
+            ("params".to_string(), object_schema(&c.params)),
+        ]);
+        if let Some(returns) = &c.returns {
+            def.insert("returns".into(), OJ::from_json(returns));
+        }
+        object(self.schema(), key).insert(name.clone(), OJ::Obj(def));
+        object(self.top(), key).insert(name.clone(), prompt_entry(signature, c.description));
+        match c.run {
+            Some(run) => self.runs.insert(name, run),
+            None => self.runs.shift_remove(&name),
+        };
         self
     }
 
-    /// Adds or replaces a custom library action (`@Name(...)`).
-    pub fn action(mut self, name: impl Into<String>, build: impl FnOnce(CallBuilder) -> CallBuilder) -> Self {
-        let name = name.into();
-        let def = build(CallBuilder::new(&name, Kind::Action)).build();
-        self.library.calls.insert(name, def);
-        self
-    }
-
-    /// Removes a custom function or action by name (built-ins are kept).
+    /// Removes a library function or action (built-ins stay).
     pub fn remove_call(mut self, name: &str) -> Self {
-        if self.library.calls.get(name).is_some_and(|c| !c.builtin) {
-            self.library.calls.shift_remove(name);
+        for key in ["functions", "actions"] {
+            object(self.top(), key).shift_remove(name);
+            object(self.schema(), key).shift_remove(name);
         }
+        self.runs.shift_remove(name);
         self
     }
 
     pub fn build(self) -> Library {
-        self.library
+        let mut lib = Library::from_ordered(&self.spec);
+        for (name, run) in self.runs {
+            if let Some(call) = lib.calls.get_mut(&name) {
+                call.run = Some(run);
+            }
+        }
+        lib
+    }
+
+    fn top(&mut self) -> &mut IndexMap<String, OJ> {
+        if !matches!(self.spec, OJ::Obj(_)) {
+            self.spec = OJ::Obj(IndexMap::new());
+        }
+        let OJ::Obj(top) = &mut self.spec else { unreachable!() };
+        top
+    }
+
+    fn schema(&mut self) -> &mut IndexMap<String, OJ> {
+        object(self.top(), "schema")
     }
 }
 
-/// Builder for a single [`Component`] definition.
+/// The object at `parent[key]`, created (or replacing a non-object) when missing.
+fn object<'a>(parent: &'a mut IndexMap<String, OJ>, key: &str) -> &'a mut IndexMap<String, OJ> {
+    let slot = parent.entry(key.to_string()).or_insert_with(|| OJ::Obj(IndexMap::new()));
+    if !matches!(slot, OJ::Obj(_)) {
+        *slot = OJ::Obj(IndexMap::new());
+    }
+    let OJ::Obj(m) = slot else { unreachable!() };
+    m
+}
+
+/// `{type: "object", properties, required}` for params in positional order.
+fn object_schema(params: &[Param]) -> OJ {
+    let properties = params
+        .iter()
+        .map(|p| (p.name.clone(), p.schema.as_ref().map_or_else(|| OJ::Obj(IndexMap::new()), OJ::from_json)))
+        .collect();
+    let mut out =
+        IndexMap::from([("type".to_string(), OJ::from("object")), ("properties".to_string(), OJ::Obj(properties))]);
+    let required: Vec<OJ> = params.iter().filter(|p| p.required).map(|p| OJ::Str(p.name.clone())).collect();
+    if !required.is_empty() {
+        out.insert("required".into(), OJ::List(required));
+    }
+    OJ::Obj(out)
+}
+
+/// A component's, function's or action's prompt entry: `{signature, description?}`.
+fn prompt_entry(signature: String, description: String) -> OJ {
+    let mut out = IndexMap::from([("signature".to_string(), OJ::Str(signature))]);
+    if !description.is_empty() {
+        out.insert("description".into(), OJ::Str(description));
+    }
+    OJ::Obj(out)
+}
+
+fn param(name: impl Into<String>, schema: J, required: bool, bindable: bool) -> Param {
+    Param { name: name.into(), required, default: default_of(&schema), schema: Some(schema), bindable }
+}
+
+/// A component's params and prompt text, for [`LibraryBuilder::component_with`].
 #[derive(Clone, Debug)]
 pub struct ComponentBuilder {
-    name: String,
     params: Vec<Param>,
     description: String,
     signature: Option<String>,
 }
 
 impl ComponentBuilder {
-    pub fn new(name: impl Into<String>) -> Self {
-        ComponentBuilder { name: name.into(), params: Vec::new(), description: String::new(), signature: None }
-    }
-
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
         self
     }
 
-    /// Overrides the auto-generated prompt signature.
+    /// Overrides the signature the prompt shows (by default worked out from the params).
     pub fn signature(mut self, signature: impl Into<String>) -> Self {
         self.signature = Some(signature.into());
         self
     }
 
-    /// Adds a required positional parameter with its JSON Schema.
+    /// Adds a required positional param with its JSON Schema.
     pub fn required_param(mut self, name: impl Into<String>, schema: J) -> Self {
-        self.params.push(Param {
-            name: name.into(),
-            required: true,
-            default: default_of(&schema),
-            schema: Some(schema),
-            bindable: false,
-        });
+        self.params.push(param(name, schema, true, false));
         self
     }
 
-    /// Adds an optional positional parameter with its JSON Schema.
+    /// Adds an optional positional param with its JSON Schema.
     pub fn optional_param(mut self, name: impl Into<String>, schema: J) -> Self {
-        self.params.push(Param {
-            name: name.into(),
-            required: false,
-            default: default_of(&schema),
-            schema: Some(schema),
-            bindable: false,
-        });
+        self.params.push(param(name, schema, false, false));
         self
     }
 
-    /// Adds a `$binding`-capable positional parameter with its JSON Schema.
+    /// Adds a positional param that takes a `$binding` two-way.
     pub fn bindable_param(mut self, name: impl Into<String>, schema: J, required: bool) -> Self {
-        self.params.push(Param {
-            name: name.into(),
-            required,
-            default: default_of(&schema),
-            schema: Some(schema),
-            bindable: true,
-        });
+        self.params.push(param(name, schema, required, true));
         self
-    }
-
-    /// Adds a fully configured [`Param`].
-    pub fn param(mut self, param: Param) -> Self {
-        self.params.push(param);
-        self
-    }
-
-    pub fn build(self) -> Component {
-        let signature = self.signature.unwrap_or_else(|| format_signature(&self.name, &self.params, None));
-        Component { params: self.params, description: self.description, signature }
     }
 }
 
-/// Builder for a custom library function or action ([`CallDef`]).
-#[derive(Clone, Debug)]
+/// A library function's or action's params, result and prompt text, for
+/// [`LibraryBuilder::function`] and [`LibraryBuilder::action`].
+#[derive(Clone)]
 pub struct CallBuilder {
-    name: String,
-    kind: Kind,
     params: Vec<Param>,
     returns: Option<J>,
     description: String,
-    signature: Option<String>,
+    run: Option<LibFn>,
 }
 
 impl CallBuilder {
-    pub fn new(name: impl Into<String>, kind: Kind) -> Self {
-        CallBuilder {
-            name: name.into(),
-            kind,
-            params: Vec::new(),
-            returns: None,
-            description: String::new(),
-            signature: None,
-        }
-    }
-
     pub fn description(mut self, description: impl Into<String>) -> Self {
         self.description = description.into();
         self
     }
 
-    pub fn signature(mut self, signature: impl Into<String>) -> Self {
-        self.signature = Some(signature.into());
-        self
-    }
-
     pub fn required_param(mut self, name: impl Into<String>, schema: J) -> Self {
-        self.params.push(Param {
-            name: name.into(),
-            required: true,
-            default: default_of(&schema),
-            schema: Some(schema),
-            bindable: false,
-        });
+        self.params.push(param(name, schema, true, false));
         self
     }
 
     pub fn optional_param(mut self, name: impl Into<String>, schema: J) -> Self {
-        self.params.push(Param {
-            name: name.into(),
-            required: false,
-            default: default_of(&schema),
-            schema: Some(schema),
-            bindable: false,
-        });
+        self.params.push(param(name, schema, false, false));
         self
     }
 
@@ -601,33 +664,11 @@ impl CallBuilder {
         self
     }
 
-    pub fn build(self) -> CallDef {
-        let mut properties = serde_json::Map::new();
-        let mut required = Vec::new();
-        for p in &self.params {
-            properties.insert(p.name.clone(), p.schema.clone().unwrap_or_else(|| serde_json::json!({})));
-            if p.required {
-                required.push(J::String(p.name.clone()));
-            }
-        }
-        let mut obj = serde_json::Map::new();
-        obj.insert("type".into(), J::String("object".into()));
-        obj.insert("properties".into(), J::Object(properties));
-        if !required.is_empty() {
-            obj.insert("required".into(), J::Array(required));
-        }
-        let signature =
-            self.signature.unwrap_or_else(|| format_signature(&self.name, &self.params, self.returns.as_ref()));
-        CallDef {
-            kind: self.kind,
-            params: self.params,
-            builtin: false,
-            lazy: false,
-            params_schema: Some(J::Object(obj)),
-            returns: self.returns,
-            description: self.description,
-            signature,
-        }
+    /// What a function computes from its args by param name. An error shows as a problem and
+    /// the call reads as `null`. Functions only: an action emits an event instead.
+    pub fn run(mut self, f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static) -> Self {
+        self.run = Some(Arc::new(f));
+        self
     }
 }
 
