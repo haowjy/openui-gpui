@@ -181,14 +181,9 @@ impl OpenUiView {
     /// Brings back what [`kept`](Self::kept) returned. A stored message's context is restored
     /// on its own when the view reads it; this is for a host that keeps it elsewhere.
     pub fn restore(&mut self, kept: KeptState, cx: &mut Context<Self>) {
-        let effects = self.restore_kept(kept);
-        self.apply(effects, cx);
-    }
-
-    fn restore_kept(&mut self, kept: KeptState) -> Vec<Effect> {
         let effects = self.runtime.restore(kept);
         self.kept_state = self.changed_state();
-        effects
+        self.apply(effects, cx);
     }
 
     /// What the person changed, without what they typed into password inputs.
@@ -273,20 +268,22 @@ impl OpenUiView {
     /// pending values draw as nothing once the view isn't streaming.
     fn load_text(&mut self, reply: Reply, cx: &mut Context<Self>) {
         let complete = reply == Reply::Ended;
-        let mut effects = Vec::new();
+        let mut kept = None;
         let parsed = if self.raw.contains(message::PREFIX) {
             let msg = message::read(&self.raw, reply == Reply::Streaming);
-            if !self.context_restored
-                && let Some(kept) = msg.context.as_ref().and_then(KeptState::from_context)
-            {
-                effects = self.restore_kept(kept);
-                self.context_restored = true;
+            if !self.context_restored {
+                kept = msg.context.as_ref().and_then(KeptState::from_context);
             }
             self.stream.set(&msg.content, complete, &self.library)
         } else {
             self.stream.set(&self.raw, complete, &self.library)
         };
-        effects.extend(self.runtime.set_program(parsed, reply));
+        let restored = kept.is_some();
+        let effects = self.runtime.set_program_with_kept(parsed, reply, kept);
+        if restored {
+            self.context_restored = true;
+            self.kept_state = self.changed_state();
+        }
         self.carry_out(effects, reply == Reply::Streaming, cx);
     }
 

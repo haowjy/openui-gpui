@@ -280,3 +280,25 @@ fn restoring_state_on_an_ended_page_asks_its_queries_again(cx: &mut TestAppConte
     // Stored with the page, so on a clock a later session can read: Unix milliseconds.
     assert!(read.at_ms > 1_600_000_000_000);
 }
+#[derive(Default, Clone)]
+struct RecordingEcho(Rc<RefCell<Vec<String>>>);
+impl Tools for RecordingEcho {
+    fn call(&self, tool: &str, args: &Value, _cx: &mut App) -> Task<Result<Value, ToolError>> {
+        self.0.borrow_mut().push(tool.to_owned());
+        Task::ready(Ok(args.clone()))
+    }
+}
+
+#[gpui::test]
+fn replacing_ended_source_with_framed_reply_only_runs_new_queries(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let tools = RecordingEcho::default();
+    let view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools.clone()));
+    let old = "root = Stack([TextContent(\"\" + q.f)])\n$f = \"default\"\nq = Query(\"old\", {f: $f}, {f: \"none\"})";
+    let new = "]]>openui:content\nroot = Stack([TextContent(\"\" + other.f)])\n$f = \"default\"\nother = Query(\"new\", {f: $f}, {f: \"none\"})\n]]>openui:context\n[{\"$f\":\"restored\"}]\n]]>openui:end";
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(old, Reply::Ended, cx)));
+    cx.run_until_parked();
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(new, Reply::Ended, cx)));
+    cx.run_until_parked();
+    assert_eq!(&*tools.0.borrow(), &["old", "new"]);
+}

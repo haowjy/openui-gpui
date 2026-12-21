@@ -225,11 +225,15 @@ impl Runtime {
     /// Restores what a stored page kept: state the person set, and saved query results. A query
     /// whose args read the restored state asks again.
     pub fn restore(&mut self, kept: KeptState) -> Vec<Effect> {
-        self.store.initialize(&Map::new(), &kept.state);
-        self.saved = kept.saved;
+        self.install_kept(kept);
         let mut out = vec![Effect::Redraw];
         out.extend(self.run_queries(&HashSet::new()));
         out
+    }
+
+    fn install_kept(&mut self, kept: KeptState) {
+        self.store.initialize(&Map::new(), &kept.state);
+        self.saved = kept.saved;
     }
 
     /// Query results read this time (or saved before), to keep with the page.
@@ -249,6 +253,14 @@ impl Runtime {
     /// the page keeps what arrived (its pending values draw as nothing). Only an ended reply
     /// runs queries.
     pub fn set_program(&mut self, parsed: Parsed, reply: Reply) -> Vec<Effect> {
+        self.set_program_with_kept(parsed, reply, None)
+    }
+
+    /// Installs a stored program and its context together, then runs the new program's queries.
+    pub fn set_program_with_kept(&mut self, parsed: Parsed, reply: Reply, kept: Option<KeptState>) -> Vec<Effect> {
+        if let Some(kept) = kept {
+            self.install_kept(kept);
+        }
         self.store.initialize(&parsed.state, &Map::new());
         self.queries.retain(|id, _| parsed.queries.iter().any(|q| q.id == *id));
         for q in &parsed.queries {
