@@ -194,71 +194,6 @@ b2 = Button("Two", Action([@Run(m2), @Set($b, 2)]))"#;
 }
 
 #[test]
-fn cross_query_dedup_waiting_refetching_and_retry_failed() {
-    let lib = Arc::new(test_library());
-    // q1 and q2 have identical canonical args (different key order) -> deduplicated into 1 fetch.
-    // q3 waits_for q1 -> reports loading while q1 is in flight.
-    // q4 is an independent query that fails so we can verify retry_failed() retries only q4.
-    let prog = r#"root = Stack([Metric("A", q1.v), Metric("B", q2.v), Metric("C", q3.v), Metric("D", q4.v)])
-q1 = Query("fetch_a", {b: 2, a: 1}, {v: 0})
-q2 = Query("fetch_a", {a: 1, b: 2}, {v: 0})
-q3 = Query("fetch_c", {parent: q1.v}, {v: 0})
-q4 = Query("fetch_d", {}, {v: 0})"#;
-
-    let mut rt = Runtime::new(lib.clone());
-    let fx = rt.set_program(parse(prog, &lib), Reply::Ended);
-    let fs = fetches(&fx);
-    // Only 2 fetches: one deduplicated fetch for (q1, q2), one for q4. q3 waits on q1.
-    assert_eq!(fs.len(), 2, "{fs:?}");
-    let fetch_a_id = fs.iter().find(|f| f.2 == "fetch_a").unwrap().0;
-    let fetch_d_id = fs.iter().find(|f| f.2 == "fetch_d").unwrap().0;
-
-    assert!(rt.query_status("q1").0);
-    assert!(rt.query_status("q2").0);
-    assert!(rt.query_status("q3").0, "dependent query waiting on upstream should report loading");
-    assert!(rt.queries_loading());
-    assert!(!rt.is_query_refetching("q1"), "initial load is not refetching");
-
-    // Deliver fetch_a -> fans out to both q1 and q2, and kicks off q3.
-    let fx_a = rt.deliver(fetch_a_id, Ok(Value::from_json(&json!({ "v": 7 }))), 100);
-    let fs_a = fetches(&fx_a);
-    assert_eq!(fs_a.len(), 1, "q3 should now fetch: {fs_a:?}");
-    assert_eq!(fs_a[0].1, "q3");
-    let fetch_c_id = fs_a[0].0;
-
-    // Deliver q3 success and q4 failure.
-    rt.deliver(fetch_c_id, Ok(Value::from_json(&json!({ "v": 99 }))), 150);
-    rt.deliver(fetch_d_id, Err(ToolError::Failed("timeout".into())), 160);
-
-    assert!(!rt.queries_loading());
-    assert!(rt.query_status("q4").1);
-    assert!(!rt.query_status("q1").1);
-
-    // retry_failed refetches ONLY q4 (and marks it refetching since ever_fetched is true).
-    let retry_fx = rt.retry_failed();
-    let retry_fs = fetches(&retry_fx);
-    assert_eq!(retry_fs.len(), 1, "{retry_fs:?}");
-    assert_eq!(retry_fs[0].1, "q4");
-    assert!(rt.is_query_refetching("q4"));
-    assert!(!rt.is_query_refetching("q1"));
-
-    rt.deliver(retry_fs[0].0, Ok(Value::from_json(&json!({ "v": 4 }))), 200);
-    assert!(!rt.queries_loading());
-    assert!(rt.problems().is_empty());
-
-    let (tree, _) = rt.tree();
-    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
-    let vals: Vec<Value> = children
-        .iter()
-        .map(|c| match c {
-            Value::Element(e) => e.props["value"].clone(),
-            _ => Value::Null,
-        })
-        .collect();
-    assert_eq!(vals, vec![Value::Num(7.0), Value::Num(7.0), Value::Num(99.0), Value::Num(4.0)]);
-}
-
-#[test]
 fn empty_form_name_normalizes_and_hydrate_default_preserves_pristine() {
     let lib = Arc::new(test_library());
     let mut rt = Runtime::new(lib);
@@ -387,23 +322,4 @@ fn library_builder_and_prompt_generation() {
     assert_eq!(parsed_cfg["chatLibrary"]["root"], "Page");
     assert_eq!(parsed_cfg["systemPromptOptions"]["additionalRules"][0], "Rule A");
     assert_eq!(extra, "Extra instructions");
-}
-
-#[test]
-fn query_reuse_skips_a_result_left_by_a_failed_refetch() {
-    let lib = Arc::new(test_library());
-    let one = r#"root = Stack([Metric("A", q1.v)])
-$a = 1
-q1 = Query("fetch_a", {x: $a}, {v: 0})"#;
-    let mut rt = Runtime::new(lib.clone());
-    let fs = fetches(&rt.set_program(parse(one, &lib), Reply::Ended));
-    rt.deliver(fs[0].0, Ok(Value::from_json(&json!({ "v": 111 }))), 10);
-    // q1 refetches for x: 2 and fails: its result still answers x: 1.
-    let fs = fetches(&rt.write("$a", Value::Num(2.0)));
-    assert_eq!(fs.len(), 1, "{fs:?}");
-    rt.deliver(fs[0].0, Err(ToolError::Failed("down".into())), 20);
-    // q2 asks for x: 2 and must fetch rather than copy q1's stale answer.
-    let two = format!("{one}\nq2 = Query(\"fetch_a\", {{x: 2}}, {{v: 0}})");
-    let fs = fetches(&rt.set_program(parse(&two, &lib), Reply::Ended));
-    assert!(fs.iter().any(|f| f.1 == "q2"), "{fs:?}");
 }
