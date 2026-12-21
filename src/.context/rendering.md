@@ -12,10 +12,10 @@ view re-renders every frame while they show. Those frames come from the animatio
 (`window.request_animation_frame` notifies the view), not from chunks.
 
 What a frame is drawn from is kept together in `view::Drawn`: the tree (`Option<Arc<Element>>`,
-with static subtrees shared across evaluations), streaming, whether a query fetches, the problems,
+with static subtrees shared between evaluations of one parsed program; each pushed chunk re-parses and rebuilds equal elements, so equality, not sharing, finds an unchanged tree), streaming, whether a query fetches, the problems,
 `$state` and form fields (controls and bindings read them outside the tree), and the newest
 statement (its section's header pulses). A redraw that leaves all of that equal notifies nothing
-(with `Drawn`'s equality short-circuiting on `Arc::ptr_eq` for shared static subtrees), so a chunk
+(`Drawn`'s equality short-circuits on `Arc::ptr_eq` where subtrees are shared, and compares the rest), so a chunk
 that changes nothing visible (whitespace, a comment, a statement nothing refers to yet) costs no
 layout or paint: about a fifth of all chunks over the fixtures. Anything new that `render` reads from the runtime belongs in `Drawn`, or a change to
 it alone won't show. While streaming, a chunk that leaves no root (a line that a following `?`
