@@ -13,7 +13,7 @@ use crate::library::Library;
 use crate::message::KeptState;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
-use crate::value::{Binding, Element, Map, Plan, Step, Value};
+use crate::value::{Binding, Element, Map, Node, Plan, Step, Value};
 
 /// What the host does next.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,8 +157,15 @@ struct Entry {
     /// When `data` came.
     at_ms: u64,
     in_flight: Option<u64>,
+    /// Live data that must not leave the runtime as a saved read.
+    private: bool,
     /// The last fetch failed (without the statement: every query on the key shares it).
     error: Option<Problem>,
+}
+
+struct RestoredRead {
+    read: SavedRead,
+    private: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -183,7 +190,7 @@ pub struct Runtime {
     queries: IndexMap<String, QueryState>,
     cache: HashMap<String, Entry>,
     mutations: IndexMap<String, MutationStatus>,
-    saved: IndexMap<String, SavedRead>,
+    saved: IndexMap<String, RestoredRead>,
     reply: Reply,
     next_id: u64,
     waiting: HashMap<u64, Waiting>,
@@ -233,19 +240,69 @@ impl Runtime {
 
     fn install_kept(&mut self, kept: KeptState) {
         self.store.initialize(&Map::new(), &kept.state);
-        self.saved = kept.saved;
+        self.saved = kept.saved.into_iter().map(|(id, read)| (id, RestoredRead { read, private: false })).collect();
     }
 
     /// Query results read this time (or saved before), to keep with the page.
     pub fn saved(&self) -> IndexMap<String, SavedRead> {
-        let mut out = self.saved.clone();
+        let mut out: IndexMap<_, _> = self
+            .saved
+            .iter()
+            .filter(|(_, saved)| !saved.private)
+            .map(|(id, saved)| (id.clone(), saved.read.clone()))
+            .collect();
         for id in self.queries.keys() {
             if let Some(e) = self.shown(id) {
-                let value = e.data.clone().unwrap_or_else(|| Arc::new(Value::Null));
-                out.insert(id.clone(), SavedRead { args: e.args.clone(), at_ms: e.at_ms, value });
+                if e.private {
+                    out.shift_remove(id);
+                } else if let Some(value) = &e.data {
+                    out.insert(id.clone(), SavedRead { args: e.args.clone(), at_ms: e.at_ms, value: value.clone() });
+                }
             }
         }
         out
+    }
+
+    /// Keeps queries that read private state out of [`Self::saved`], without changing
+    /// their live values. Mark the cache entries, not just the statement: other queries
+    /// can show the same entry, and a query can keep showing it while asking for new args.
+    pub fn protect_reads(&mut self, private_state: impl Fn(&str) -> bool) {
+        let mut private = HashSet::new();
+        loop {
+            let before = private.len();
+            for q in &self.parsed.queries {
+                if private.contains(q.id.as_str()) {
+                    continue;
+                }
+                let mut reads_private = q.deps.iter().any(|name| private_state(name));
+                if let Some(tool) = &q.tool {
+                    tool.walk(&mut |node| {
+                        reads_private |= matches!(node, Node::State(name) if private_state(name));
+                    });
+                }
+                if !reads_private
+                    && !q
+                        .waits_for
+                        .iter()
+                        .any(|id| private.contains(id.as_str()) || self.shown(id).is_some_and(|e| e.private))
+                {
+                    continue;
+                }
+                private.insert(q.id.as_str());
+                if let Some(saved) = self.saved.get_mut(&q.id) {
+                    saved.private = true;
+                }
+                let state = &self.queries[&q.id];
+                for key in [&state.key, &state.prev_key].into_iter().flatten() {
+                    if let Some(entry) = self.cache.get_mut(key) {
+                        entry.private = true;
+                    }
+                }
+            }
+            if before == private.len() {
+                break;
+            }
+        }
     }
 
     /// A new parse of the program, and where its reply stands. For [`Reply::Ended`], pass a
@@ -346,6 +403,7 @@ impl Runtime {
             data: None,
             at_ms: 0,
             in_flight: None,
+            private: false,
             error: None,
         });
         let settled = entry.data.is_some() || entry.error.is_some();
@@ -465,7 +523,7 @@ impl Runtime {
     pub fn read_at(&self, statement: &str) -> Option<u64> {
         match self.shown(statement) {
             Some(e) => Some(e.at_ms),
-            None => self.saved.get(statement).map(|s| s.at_ms),
+            None => self.saved.get(statement).map(|s| s.read.at_ms),
         }
     }
 
@@ -738,7 +796,7 @@ impl Runtime {
         }
         // Saved earlier, whatever it asked then: shown until a live answer comes.
         if let Some(saved) = self.saved.get(name) {
-            return Some((*saved.value).clone());
+            return Some((*saved.read.value).clone());
         }
         let q = self.parsed.queries.iter().find(|q| q.id == name)?;
         let host = Page(self);

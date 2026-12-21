@@ -259,8 +259,7 @@ fn kept_reads_leave_out_a_password_the_query_was_given(cx: &mut TestAppContext) 
     cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
     cx.run_until_parked();
     let kept = cx.update(|cx| view.read(cx).kept());
-    assert_eq!(kept.saved["login"].args, Value::from_json(&json!({ "user": "bob" })));
-    assert_eq!(*kept.saved["login"].value, Value::from_json(&json!({ "user": "bob" })));
+    assert!(!kept.saved.contains_key("login"));
     assert!(!updates.borrow().is_empty());
     assert!(updates.borrow().iter().all(|k| !format!("{k:?}").contains("hunter2")));
 }
@@ -301,4 +300,57 @@ fn replacing_ended_source_with_framed_reply_only_runs_new_queries(cx: &mut TestA
     cx.update(|cx| view.update(cx, |v, cx| v.set_source(new, Reply::Ended, cx)));
     cx.run_until_parked();
     assert_eq!(&*tools.0.borrow(), &["old", "new"]);
+}
+
+/// Leaves a previous answer on screen when the person replaces the password.
+struct RejectChangedPassword;
+
+impl Tools for RejectChangedPassword {
+    fn call(&self, _: &str, args: &Value, _: &mut App) -> Task<Result<Value, ToolError>> {
+        let result = if args == &Value::from_json(&json!({"password": "prefix-new"})) {
+            Err(ToolError::Failed("try again".into()))
+        } else {
+            Ok(args.clone())
+        };
+        Task::ready(result)
+    }
+}
+
+#[gpui::test]
+fn private_reads_are_never_kept_while_changing_passwords(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let view = cx.new(|cx| {
+        let mut view = OpenUiView::new(cx).with_tools(RejectChangedPassword);
+        view.restore(KeptState { state: state(json!({"$pw":"old"})), ..KeptState::default() }, cx);
+        view
+    });
+    let src = r#"root = Stack([Input("pw", "", "password", null, $pw), TextContent("" + login.password), TextContent("" + public.user)])
+$pw = ""
+passwordArg = "prefix-" + $pw
+login = Query("sign_in", {password: passwordArg}, {})
+lookup = Query("lookup", {key: login.password}, {})
+public = Query("public", {user: "bob"}, {})"#;
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
+    cx.run_until_parked();
+    let check = |v: &OpenUiView| {
+        let kept = v.kept();
+        assert_eq!(kept.saved.keys().map(String::as_str).collect::<Vec<_>>(), ["public"]);
+        assert_eq!(*kept.saved["public"].value, Value::from_json(&json!({"user":"bob"})));
+        // The redaction never alters the live cache or the timestamp of the visible read.
+        assert!(v.runtime().read_at("login").is_some());
+    };
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            check(v);
+            v.restore(KeptState { state: state(json!({"$pw":"new"})), ..KeptState::default() }, cx);
+            assert!(v.is_query_loading());
+            check(v);
+        })
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let view = view.read(cx);
+        assert_eq!(view.runtime().query_status("login"), (false, true));
+        check(view);
+    });
 }

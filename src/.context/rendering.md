@@ -36,8 +36,10 @@ message: the program is its content (`message::read`), and its context, once per
 a `KeptState` (the state the person changed and the query results read). The host gets the same
 type to store from `kept()` or `on_state_change`, and writes it with `KeptState::to_context`:
 `[state]` as React's chat stores it, plus the saved reads as a second element. Passwords are
-taken out of it in `OpenUiView::kept`: out of the state (`changed_state`) and out of the saved
-reads' args and values (`Passwords::strip_reads`).
+taken out of it in `OpenUiView::kept`. Reads of queries that depend on password state (including
+through another query) are never kept. The flag stays with the cache entry if another statement
+shares it or the page shows it while refetching. The view also removes exact copies of current
+password values from other reads' args and results, and from the changed state.
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to

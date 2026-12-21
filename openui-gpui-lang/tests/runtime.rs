@@ -455,3 +455,21 @@ fn huge_refresh_does_not_overflow_unix_deadline() {
     let fx = rt.deliver(first[0].0, Ok(rows(&["failed"])), 1_800_000_000_000);
     assert!(!fx.iter().any(|effect| matches!(effect, Effect::Wake { .. })));
 }
+
+#[test]
+fn protected_query_read_stays_private_when_shared_and_after_source_replacement() {
+    let lib = Arc::new(library());
+    let mut rt = Runtime::new(lib.clone());
+    let program = format!("{PROGRAM}\nalias = Query(\"runs\", {{filter: \"all\"}}, {{rows: []}})");
+    let fetch = fetches(&rt.set_program(parse(&program, &lib), Reply::Ended));
+    assert_eq!(fetch.len(), 1);
+    rt.protect_reads(|name| name == "$q");
+    rt.deliver(fetch[0].0, Ok(rows(&["failed"])), 123);
+    assert!(rt.saved().is_empty());
+    assert_eq!(rt.read_at("alias"), Some(123));
+    let new = r#"root = Stack([Metric("Failed", @Count(alias.rows))])
+alias = Query("runs", {filter: "all"}, {rows: []})"#;
+    assert!(fetches(&rt.set_program(parse(new, &lib), Reply::Ended)).is_empty());
+    assert!(rt.saved().is_empty());
+    assert_eq!(stat(&rt), Value::Num(1.));
+}

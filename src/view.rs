@@ -186,8 +186,7 @@ impl OpenUiView {
     /// on its own when the view reads it; this is for a host that keeps it elsewhere.
     pub fn restore(&mut self, kept: KeptState, cx: &mut Context<Self>) {
         let effects = self.runtime.restore(kept);
-        self.kept_state = self.changed_state();
-        self.apply(effects, cx);
+        self.carry_out(effects, self.drawn.streaming, true, cx);
     }
 
     /// What the person changed, without what they typed into password inputs.
@@ -286,9 +285,8 @@ impl OpenUiView {
         let effects = self.runtime.set_program_with_kept(parsed, reply, kept);
         if restored {
             self.context_restored = true;
-            self.kept_state = self.changed_state();
         }
-        self.carry_out(effects, reply == Reply::Streaming, cx);
+        self.carry_out(effects, reply == Reply::Streaming, restored, cx);
     }
 
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
@@ -337,12 +335,12 @@ impl OpenUiView {
 
     /// Carries out what the runtime asked for.
     pub(crate) fn apply(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
-        self.carry_out(effects, self.drawn.streaming, cx);
+        self.carry_out(effects, self.drawn.streaming, false, cx);
     }
 
     /// Carries out effects, `streaming` saying where the reply stands. A redraw that leaves
     /// what is drawn as it was notifies nothing, so GPUI lays out and paints nothing.
-    fn carry_out(&mut self, effects: Vec<Effect>, streaming: bool, cx: &mut Context<Self>) {
+    fn carry_out(&mut self, effects: Vec<Effect>, streaming: bool, restored: bool, cx: &mut Context<Self>) {
         let mut redraw = streaming != self.drawn.streaming;
         for effect in effects {
             match effect {
@@ -356,7 +354,6 @@ impl OpenUiView {
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }
         }
-        self.report_kept(false, cx);
         if redraw {
             let mut drawn = Drawn::of(&self.runtime, streaming);
             // A chunk can leave a streaming page with no root for a moment (a statement that
@@ -376,6 +373,12 @@ impl OpenUiView {
                 }
                 cx.notify();
             }
+            self.passwords.protect_reads(&mut self.runtime);
+        }
+        if restored {
+            self.kept_state = self.changed_state();
+        } else {
+            self.report_kept(false, cx);
         }
     }
 

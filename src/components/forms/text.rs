@@ -327,6 +327,15 @@ impl Passwords {
         state
     }
 
+    pub(crate) fn protect_reads(&self, runtime: &mut Runtime) {
+        if !self.fields.is_empty() || !self.states.is_empty() {
+            runtime.protect_reads(|name| {
+                self.states.iter().any(|state| state == name)
+                    || self.fields.iter().any(|(form, field)| form.as_deref().unwrap_or(field) == name)
+            });
+        }
+    }
+
     /// Kept query reads with what was typed into password inputs taken out of what they asked
     /// and what came back: a query given the password (`Query("sign_in", {password: $pw})`)
     /// would otherwise carry it into the stored message.
