@@ -10,6 +10,7 @@ use indexmap::IndexMap;
 use crate::eval::{Eval, Host};
 use crate::js;
 use crate::library::Library;
+use crate::message::KeptState;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
 use crate::value::{Binding, Element, Map, Plan, Step, Value};
@@ -218,9 +219,9 @@ impl Runtime {
     }
 
     /// Restores what a stored page kept: state the person set, and saved query results.
-    pub fn restore(&mut self, state: &Map, saved: IndexMap<String, SavedRead>) {
-        self.store.initialize(&Map::new(), state);
-        self.saved = saved;
+    pub fn restore(&mut self, kept: KeptState) {
+        self.store.initialize(&Map::new(), &kept.state);
+        self.saved = kept.saved;
     }
 
     /// Query results read this time (or saved before), to keep with the page.

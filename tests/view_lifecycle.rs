@@ -8,9 +8,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gpui::{App, AppContext as _, Task, TestAppContext};
 use openui_gpui::{
-    Element, Library, Map, OpenUiView, Problem, Props, Registry, Reply, SavedRead, ToolError, Tools, Value,
+    Element, KeptState, Library, Map, OpenUiView, Problem, Props, Registry, Reply, SavedRead, ToolError, Tools, Value,
 };
 use serde_json::json;
+
+fn state(json: serde_json::Value) -> Map {
+    let Value::Map(state) = Value::from_json(&json) else { panic!() };
+    state
+}
 
 struct MockTools {
     fail_second: Rc<RefCell<bool>>,
@@ -65,23 +70,24 @@ fn legacy_action_objects_lower_to_plans() {
 #[gpui::test]
 fn view_state_error_callbacks_and_retry_refresh(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
-    let state_updates = Rc::new(RefCell::new(Vec::<Value>::new()));
+    let state_updates = Rc::new(RefCell::new(Vec::<KeptState>::new()));
     let error_updates = Rc::new(RefCell::new(Vec::<Vec<String>>::new()));
     let fail_second = Rc::new(RefCell::new(true));
     let calls = Arc::new(AtomicUsize::new(0));
 
     let su = state_updates.clone();
     let eu = error_updates.clone();
-    let initial = Value::from_json(&json!({ "$tab": "saved" }));
+    let initial = KeptState { state: state(json!({ "$tab": "saved" })), ..KeptState::default() };
 
     let view = cx.new(|cx| {
-        OpenUiView::new(cx)
+        let mut view = OpenUiView::new(cx)
             .with_tools(MockTools { fail_second: fail_second.clone(), calls: calls.clone() })
-            .with_initial_state(initial)
-            .on_state_change(move |state, _| su.borrow_mut().push(state.clone()))
+            .on_state_change(move |kept, _| su.borrow_mut().push(kept.clone()))
             .on_error(move |probs: &[Problem], _| {
                 eu.borrow_mut().push(probs.iter().map(|p| p.code.to_string()).collect());
-            })
+            });
+        view.restore(initial, cx);
+        view
     });
 
     // Initial state does not fire on_state_change.
@@ -97,9 +103,14 @@ q2 = Query("flaky_tool", {}, {v: 0})"#;
     });
     cx.run_until_parked();
 
-    // Initial state wins over declared default and still did not fire on_state_change.
-    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), Value::from_json(&json!({ "$tab": "saved" })));
-    assert!(state_updates.borrow().is_empty());
+    // Restored state wins over the declared default. Only q1's result was reported, with the
+    // restored state and no declared defaults.
+    assert_eq!(cx.update(|cx| view.read(cx).kept().state), state(json!({ "$tab": "saved" })));
+    assert!(state_updates.borrow().iter().all(|k| k.state == state(json!({ "$tab": "saved" }))));
+    assert_eq!(
+        state_updates.borrow().last().map(|k| k.saved.keys().cloned().collect::<Vec<_>>()),
+        Some(vec!["q1".into()])
+    );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     // q2 failed -> on_error fired with tool-error.
     assert!(error_updates.borrow().last().is_some_and(|e| e == &vec!["tool-error".to_string()]));
@@ -112,25 +123,18 @@ q2 = Query("flaky_tool", {}, {v: 0})"#;
     assert_eq!(calls.load(Ordering::SeqCst), 3);
     assert_eq!(error_updates.borrow().last(), Some(&Vec::<String>::new()));
 
-    // saved_reads contains both q1 and q2; refresh() refetches both (calls goes 3 -> 5).
-    let saved = cx.update(|cx| view.read(cx).saved_reads());
-    assert_eq!(saved.len(), 2);
+    // Both reads are kept; refresh() refetches both (calls goes 3 -> 5).
+    assert_eq!(cx.update(|cx| view.read(cx).kept().saved.len()), 2);
     cx.update(|cx| view.update(cx, |v, cx| v.refresh(cx)));
     cx.run_until_parked();
     assert_eq!(calls.load(Ordering::SeqCst), 5);
 
     // restore() updates state and saved reads without firing on_state_change.
-    let restore_state = Value::from_json(&json!({ "$tab": "restored" }));
-    cx.update(|cx| {
-        view.update(cx, |v, cx| {
-            v.restore(
-                &restore_state,
-                vec![("q1".into(), SavedRead { args: Value::Null, at_ms: 42, value: Value::Num(1.0) })],
-                cx,
-            );
-        });
-    });
-    assert!(state_updates.borrow().is_empty());
+    let reported = state_updates.borrow().len();
+    let saved = [("q1".to_string(), SavedRead { args: Value::Null, at_ms: 42, value: Value::Num(1.0) })];
+    let restored = KeptState { state: state(json!({ "$tab": "restored" })), saved: saved.into_iter().collect() };
+    cx.update(|cx| view.update(cx, |v, cx| v.restore(restored, cx)));
+    assert_eq!(state_updates.borrow().len(), reported);
     assert_eq!(
         cx.update(|cx| view.read(cx).runtime().store().get("$tab").cloned()),
         Some(Value::Str("restored".into()))
@@ -161,7 +165,7 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
         "root = Stack([TextContent(@Shout($msg))])\n",
         "$msg = \"default\"\n",
         "]]>openui:context\n",
-        "{\"state\":{\"$msg\":\"hello\"}}\n",
+        "[{\"$msg\":\"hello\"}]\n",
         "]]>openui:end",
     ];
     for ch in chunks {
@@ -200,7 +204,7 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
 fn framed_marker_split_over_small_chunks(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
     let view = cx.new(OpenUiView::new);
-    let src = "]]>openui:content\nroot = Stack([TextContent($msg)])\n$msg = \"default\"\n]]>openui:context\n{\"state\":{\"$msg\":\"hello\"}}\n]]>openui:end";
+    let src = "]]>openui:content\nroot = Stack([TextContent($msg)])\n$msg = \"default\"\n]]>openui:context\n[{\"$msg\":\"hello\"}]\n]]>openui:end";
     let chars: Vec<char> = src.chars().collect();
     for chunk in chars.chunks(3) {
         let chunk: String = chunk.iter().collect();
@@ -208,24 +212,23 @@ fn framed_marker_split_over_small_chunks(cx: &mut TestAppContext) {
     }
     cx.update(|cx| view.update(cx, |v, cx| v.finish(cx)));
     cx.run_until_parked();
-    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), Value::from_json(&json!({ "$msg": "hello" })));
+    assert_eq!(cx.update(|cx| view.read(cx).kept().state), state(json!({ "$msg": "hello" })));
 }
 
 #[gpui::test]
 fn kept_state_leaves_out_passwords(cx: &mut TestAppContext) {
     cx.update(gpui_component::init);
-    let updates = Rc::new(RefCell::new(Vec::<Value>::new()));
+    let updates = Rc::new(RefCell::new(Vec::<KeptState>::new()));
     let seen = updates.clone();
     let view = cx.new(|cx| {
-        OpenUiView::new(cx)
-            .with_initial_state(Value::from_json(&json!({ "$pw": "hunter2", "$copy": "hunter2", "$name": "bob" })))
-            .on_state_change(move |state, _| seen.borrow_mut().push(state.clone()))
+        let mut view = OpenUiView::new(cx).on_state_change(move |kept, _| seen.borrow_mut().push(kept.clone()));
+        let state = state(json!({ "$pw": "hunter2", "$copy": "hunter2", "$name": "bob" }));
+        view.restore(KeptState { state, ..KeptState::default() }, cx);
+        view
     });
     let src = "root = Stack([Input(\"pw\", \"\", \"password\", null, $pw), TextContent($name)])\n$pw = \"\"\n$copy = \"\"\n$name = \"\"";
     cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
     cx.run_until_parked();
-    let want = Value::from_json(&json!({ "$name": "bob" }));
-    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), want);
-    assert_eq!(cx.update(|cx| view.read(cx).changed_state()), want);
+    assert_eq!(cx.update(|cx| view.read(cx).kept().state), state(json!({ "$name": "bob" })));
     assert!(updates.borrow().iter().all(|s| !format!("{s:?}").contains("hunter2")));
 }

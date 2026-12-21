@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
+use openui_gpui_lang::message::KeptState;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead, ToolError};
 use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
@@ -73,7 +74,7 @@ fn saved_values_show_until_live_ones_come() {
     let mut rt = Runtime::new(lib.clone());
     let saved =
         [("runs".to_string(), SavedRead { args: Value::Null, at_ms: 1, value: rows(&["failed", "failed", "done"]) })];
-    rt.restore(&Map::new(), saved.into_iter().collect());
+    rt.restore(KeptState { state: Map::new(), saved: saved.into_iter().collect() });
     let fx = rt.set_program(parse(PROGRAM, &lib), Reply::Ended);
     assert_eq!(stat(&rt), Value::Num(2.0), "saved values before the fetch");
     let (id, _) = fetches(&fx)[0].clone();

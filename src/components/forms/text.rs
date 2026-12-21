@@ -302,7 +302,7 @@ impl Passwords {
     }
 
     /// The page's state with what was typed into password inputs taken out, for the host to keep
-    /// (`state_snapshot`, `changed_state`, `on_state_change`): a stored page's state travels
+    /// (`OpenUiView::kept`, `on_state_change`): a stored page's state travels
     /// with the conversation, so it follows the same rule as an event to the assistant.
     pub(crate) fn strip_state(&self, mut state: Map, runtime: &Runtime) -> Map {
         if self.fields.is_empty() && self.states.is_empty() {

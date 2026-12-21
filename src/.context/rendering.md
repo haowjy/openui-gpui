@@ -6,7 +6,7 @@ follows. Read this before adding a component group.
 ## The pipeline
 
 `OpenUiView` (`src/view.rs`) owns an `openui_gpui_lang::Stream` and `Runtime`. Every chunk re-parses
-the reply (`Stream::push`), hands the program to the runtime, and recomputes the evaluated tree
+the reply (`Stream::set`, incremental while the text only grows), hands the program to the runtime, and recomputes the evaluated tree
 (`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
 view re-renders every frame while they show. Those frames come from the animations themselves
 (`window.request_animation_frame` notifies the view), not from chunks.
@@ -29,6 +29,14 @@ either. `finish` re-parses the text as complete, so no pending value is left. `s
 last streaming parse: a complete one would drop a `Form` still waiting on its buttons, with
 what the person typed in it. Its pending values stay in the tree and draw as nothing once the
 view isn't streaming (`rcx.streaming()` is false), so no placeholder pulses on a stopped page.
+
+The view keeps the reply as received; every entry point (`push_chunk`, `finish`, `stop`,
+`set_source`) goes through one `load_text`. A reply with `]]>openui:` marker lines is a stored
+message: the program is its content (`message::read`), and its context, once per reply, restores
+a `KeptState` (the state the person changed and the query results read). The host gets the same
+type to store from `kept()` or `on_state_change`, and writes it with `KeptState::to_context`:
+`[state]` as React's chat stores it, plus the saved reads as a second element. Passwords are
+taken out of it in one place (`OpenUiView::changed_state`).
 
 The runtime's effects are carried out in `OpenUiView::apply`: `Redraw` recomputes the tree,
 `Fetch` calls the host's `Tools`, `Wake` sets a timer for `Runtime::tick`, `Event` is emitted to

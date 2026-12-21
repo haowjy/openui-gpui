@@ -29,6 +29,7 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
+pub use openui_gpui_lang::message::KeptState;
 pub use openui_gpui_lang::runtime::{Event as ActionEvent, Reply, SavedRead, ToolError};
 pub use openui_gpui_lang::{ComponentGroup, Element, Library, Map, Problem, Value, merge, merge_with_root};
 pub use render::{ElementKey, Flow, Props, Registry, RenderCx, RenderFn, RuntimeHandle, placeholder};

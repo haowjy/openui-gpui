@@ -406,8 +406,7 @@ mod tests {
         assert_eq!(*state_changes.borrow(), 0);
 
         // Verify hydrated fields are present in runtime state.
-        let state = window.read_with(cx, |v, _| v.state_snapshot()).unwrap();
-        let Value::Map(root) = state else { panic!("expected map state") };
+        let root = window.read_with(cx, |v, _| v.runtime().store().snapshot()).unwrap();
         let Value::Map(prefs) = root.get("prefs").expect("prefs form hydrated") else { panic!("expected prefs map") };
         assert!(prefs.contains_key("plan"), "RadioGroup default should hydrate");
         assert!(prefs.contains_key("tags"), "Chips default should hydrate");
