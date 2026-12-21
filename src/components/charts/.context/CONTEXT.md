@@ -8,10 +8,12 @@ stacked areas, several radar polygons) with a shared legend. Overlaying several 
 charts would duplicate axes and hover state, so every chart type here is built the same way:
 
 - Positions are fractions of the plot, laid out by GPUI as absolutely positioned elements (bars,
-  grid lines, tick labels, scatter dots, hover targets). Text, rounded corners and tooltips come
-  free, and nothing needs the plot's pixel size at render time.
-- Only curves and arcs (lines, areas, pie and radial arcs, radar polygons) are painted, on a
-  `gpui::canvas`, using `gpui_component::plot::shape::Arc` for arcs.
+  grid lines, tick labels, scatter dots). Text, rounded corners and floating tooltips come from
+  GPUI layout, and nothing needs the plot's pixel size at render time.
+- Only curves, arcs and responsive radar webs/labels are painted, on a `gpui::canvas`, using
+  `gpui_component::plot::shape::Arc` for arcs and `PlotLabel` for radar spoke labels.
+- Interactive state (clickable legend toggles, hover hit-testing via cached `canvas` bounds, and
+  multi-series floating tooltips) lives in a shared `ChartState` entity per chart (`use_chart_state`).
 
 Percent padding and insets resolve against the containing block, not the element: a bar column
 takes `w(relative(BAND_FILL))` of its band rather than relative padding, which resolved against
