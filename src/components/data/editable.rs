@@ -374,6 +374,8 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         s.staging.sync(&prop_rows, runtime_rows.as_deref(), loading);
         let rows = s.staging.rows(&prop_rows).to_vec();
         s.size = (rows.len(), cols.len());
+        // New data or columns can leave the selection outside the grid.
+        s.selected = s.selected.filter(|&(r, c)| r < rows.len() && c < cols.len());
         rows
     });
 
