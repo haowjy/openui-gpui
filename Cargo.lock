@@ -4774,6 +4774,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "futures",
+ "gpui-base",
  "gpui-component",
  "gpui-kit-assets",
  "gpui-pre",
@@ -4783,6 +4784,8 @@ dependencies = [
  "openui-gpui-charts",
  "openui-gpui-lang",
  "serde_json",
+ "syntect",
+ "two-face",
  "ureq",
 ]
 

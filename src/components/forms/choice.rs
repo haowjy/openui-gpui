@@ -458,6 +458,8 @@ fn option_card(item: &Element, value: SharedString, selection: &Selection, rcx: 
     let subtitle = props.text("subtitle").filter(|s| !s.is_empty());
     let disabled = props.bool("disabled").unwrap_or(false);
     let selected = selection.contains(&value);
+    let title = markdown(rcx, "title", title).selectable(false);
+    let subtitle = subtitle.map(|s| markdown(rcx, "subtitle", s).selectable(false));
     let theme = rcx.cx.theme();
     let muted = theme.muted_foreground;
     v_flex()
@@ -483,17 +485,8 @@ fn option_card(item: &Element, value: SharedString, selection: &Selection, rcx: 
             v_flex()
                 .gap_0p5()
                 .min_w_0()
-                .child(
-                    div()
-                        .font_semibold()
-                        .text_color(if disabled { muted } else { theme.foreground })
-                        .child(markdown(rcx, "title", title).selectable(false)),
-                )
-                .children(
-                    subtitle.map(|s| {
-                        div().text_sm().text_color(muted).child(markdown(rcx, "subtitle", s).selectable(false))
-                    }),
-                ),
+                .child(div().font_semibold().text_color(if disabled { muted } else { theme.foreground }).child(title))
+                .children(subtitle.map(|subtitle| div().text_sm().text_color(muted).child(subtitle))),
         )
         .map(|card| {
             if disabled {

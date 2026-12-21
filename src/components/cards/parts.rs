@@ -41,7 +41,7 @@ fn line(text: impl Into<SharedString>, size: f32, weight: FontWeight) -> Div {
 }
 
 /// A line of inline markdown at `size` and `weight`, inheriting the parent's colour.
-fn md_line(rcx: &RenderCx, part: &str, text: impl Into<SharedString>, size: f32, weight: FontWeight) -> Div {
+fn md_line(rcx: &mut RenderCx, part: &str, text: impl Into<SharedString>, size: f32, weight: FontWeight) -> Div {
     div().min_w_0().text_size(px(size)).line_height(px(size * 1.5)).font_weight(weight).child(markdown(rcx, part, text))
 }
 
@@ -95,7 +95,7 @@ fn bold_text(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 /// Title and subtitle beside (or under) an icon or thumbnail. Horizontal titles are small and
 /// heavy; vertical ones are body size, heavy when `bold`.
-fn title_block(props: Props, rcx: &RenderCx) -> Div {
+fn title_block(props: Props, rcx: &mut RenderCx) -> Div {
     let horizontal = props.str("layout") != Some("vertical");
     let bold = props.bool("bold").unwrap_or(false);
     let (size, weight) = match (horizontal, bold) {

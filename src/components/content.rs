@@ -11,7 +11,7 @@ use openui_gpui_lang::{Element, Value};
 
 use super::data::media::picture;
 use super::layout::flex;
-use super::{markdown, with_code_block_actions};
+use super::{markdown, rich_text};
 use crate::render::{Flow, Props, Registry, RenderCx, placeholder};
 
 pub(crate) fn register(registry: &mut Registry) {
@@ -184,9 +184,7 @@ fn code_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let fence = "`".repeat(longest.max(2) + 1);
     let source = format!("{fence}{language}\n{code}\n{fence}");
     // Code shows as written: no per-word fade.
-    with_code_block_actions(gpui_component::text::TextView::markdown(rcx.id("code"), source).selectable(true))
-        .w_full()
-        .into_any_element()
+    rich_text(rcx, "code", source.into()).w_full().into_any_element()
 }
 
 fn inline_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {

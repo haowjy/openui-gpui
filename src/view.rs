@@ -135,7 +135,8 @@ impl Drawn {
 
 impl OpenUiView {
     /// An empty page for OpenUI's standard library.
-    pub fn new(_cx: &mut Context<Self>) -> OpenUiView {
+    pub fn new(cx: &mut Context<Self>) -> OpenUiView {
+        crate::components::syntax::warm(cx);
         OpenUiView::with_library(crate::standard_library(), Registry::standard())
     }
 

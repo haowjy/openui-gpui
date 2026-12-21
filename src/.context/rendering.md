@@ -155,7 +155,11 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   ignores a percentage height, so put it `absolute().inset_0()` in a sized frame
   (`data::media::picture`).
 - **Text.** Use `components::markdown(rcx, "part", text)` for prose: it is selectable and fades
-  in word by word while streaming. Colours come from `rcx.cx.theme()`.
+  in word by word while streaming. Colours come from `rcx.cx.theme()`. For Markdown fences
+  and `CodeBlock`, Base's text view keeps selection and copy actions. The view-keyed
+  highlighter in `components/syntax.rs` keeps grammar state for the stable
+  lines of each fence and reparses only its provisional tail and new lines. Retain the callback
+  Arc across draws so Base can reuse highlights of untouched blocks.
 
 ## Adding a component group
 
