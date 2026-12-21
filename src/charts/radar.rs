@@ -54,7 +54,7 @@ impl RadarChart {
 impl RenderOnce for RadarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let n = self.table.len();
-        let live = match self.common.state(n > 0, self.common.height, window, cx) {
+        let live = match self.common.state(self.table.has_values(), self.common.height, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };

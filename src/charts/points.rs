@@ -81,7 +81,7 @@ setters!(AreaChart, [0.common], axes);
 impl PointChart {
     fn render(self, window: &mut Window, cx: &mut App) -> gpui::AnyElement {
         let n = self.table.len();
-        let live = match self.common.state(n > 0, self.common.height + AXIS_AND_LEGEND, window, cx) {
+        let live = match self.common.state(self.table.has_values(), self.common.height + AXIS_AND_LEGEND, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -121,8 +121,7 @@ impl PointChart {
         });
 
         let stride = label_stride(n, MAX_X_LABELS);
-        let left: Vec<_> =
-            if table.has_values() { y.labels().into_iter().map(|(at, t)| (1. - at, t)).collect() } else { Vec::new() };
+        let left: Vec<_> = y.labels().into_iter().map(|(at, t)| (1. - at, t)).collect();
         let frame = Frame {
             height: common.height,
             left_width: text_width(left.iter().map(|(_, t)| t.chars().count()).max().unwrap_or(0)),

@@ -41,6 +41,11 @@ fn fold_slices(slices: impl IntoIterator<Item = Slice>) -> Vec<Slice> {
     slices
 }
 
+/// Whether any slice takes room: until one does, the chart draws its placeholder.
+fn any_value(slices: &[Slice]) -> bool {
+    slices.iter().any(|s| s.positive().is_some())
+}
+
 /// The sum of the visible slices that take room.
 fn visible_total(slices: &[Slice], hidden: &HashSet<usize>) -> f64 {
     slices.iter().enumerate().filter(|(i, _)| !hidden.contains(i)).filter_map(|(_, s)| s.positive()).sum()
@@ -180,7 +185,7 @@ impl RenderOnce for PieChart {
         let semi = self.semicircle;
         let (width, height) =
             (DIAMETER + POP_OUT * 2., if semi { DIAMETER / 2. + POP_OUT + 8. } else { DIAMETER + POP_OUT * 2. });
-        let live = match self.common.state(!self.slices.is_empty(), height, window, cx) {
+        let live = match self.common.state(any_value(&self.slices), height, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -297,7 +302,7 @@ fn ring_at(r: f32, rings: &[Ring]) -> Option<usize> {
 
 impl RenderOnce for RadialChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let live = match self.common.state(!self.slices.is_empty(), DIAMETER, window, cx) {
+        let live = match self.common.state(any_value(&self.slices), DIAMETER, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -377,7 +382,7 @@ fn segment_at(at: f32, segments: &[(usize, f32, f32)]) -> Option<usize> {
 
 impl RenderOnce for SingleStackedBarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let live = match self.common.state(!self.slices.is_empty(), BAR_HEIGHT + 24., window, cx) {
+        let live = match self.common.state(any_value(&self.slices), BAR_HEIGHT + 24., window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };

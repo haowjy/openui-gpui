@@ -166,6 +166,8 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   finished statement isn't partial while later statements stream, so a picture or skeleton
   gated on it settles once its statement ends (gating on the whole text being unfinished made
   every picture blink back to its placeholder on each chunk that ended mid-statement).
+  Charts count only plotted values as data: labels alone (which stream before any series) draw
+  the skeleton, not an empty grid.
 - **Overlays.** A dialog whose content is OpenUI children (`Modal`, the gallery preview) is drawn
   in the page's own render pass with `data::modal::overlay`, not gpui-component's window dialog
   layer: that layer builds content outside the render pass, where keys, form scope and the

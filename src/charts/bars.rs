@@ -67,7 +67,7 @@ impl RenderOnce for BarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let n = self.table.len();
         let footprint = self.common.height + AXIS_AND_LEGEND;
-        let live = match self.common.state(n > 0, footprint, window, cx) {
+        let live = match self.common.state(self.table.has_values(), footprint, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -157,10 +157,9 @@ impl RenderOnce for BarChart {
             let stride = if vertical { label_stride(n, MAX_X_LABELS) } else { 1 };
             (0..n).step_by(stride).map(|i| ((i as f32 + 0.5) / n as f32, table.label(i))).collect::<Vec<_>>()
         };
-        let values = || if table.has_values() { value.labels() } else { Vec::new() };
         let span = label_stride(n, MAX_X_LABELS) as f32 / n as f32;
         let frame = if vertical {
-            let left: Vec<_> = values().into_iter().map(|(at, t)| (1. - at, t)).collect();
+            let left: Vec<_> = value.labels().into_iter().map(|(at, t)| (1. - at, t)).collect();
             let left_width = text_width(left.iter().map(|(_, t)| t.chars().count()).max().unwrap_or(0));
             Frame {
                 height,
@@ -180,7 +179,7 @@ impl RenderOnce for BarChart {
                 height,
                 left: categories(),
                 left_width: text_width(chars).clamp(px(40.), px(180.)),
-                bottom: values(),
+                bottom: value.labels(),
                 bottom_width: TickWidth::Fixed(64.),
                 h_grid: Vec::new(),
                 v_grid: value.grid(),

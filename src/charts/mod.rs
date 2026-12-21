@@ -112,7 +112,9 @@ impl Common {
         }
     }
 
-    /// The chart's state for this frame, or the placeholder to draw when there is no data.
+    /// The chart's state for this frame, or the placeholder to draw when there is nothing to plot
+    /// yet. Labels alone don't count: mid-stream they arrive before any series value, and drawing
+    /// them would show an empty grid that the first value then rescales.
     fn state(&self, has_data: bool, footprint: f32, window: &mut Window, cx: &mut App) -> Result<Live, AnyElement> {
         if !has_data {
             return Err(placeholder(self.loading, footprint, cx));
@@ -222,6 +224,7 @@ impl Table {
         self.series[s].values.get(i).copied().flatten()
     }
 
+    /// Whether any series has a value to plot.
     fn has_values(&self) -> bool {
         self.series.iter().any(|s| s.values.iter().any(Option::is_some))
     }
