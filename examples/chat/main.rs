@@ -39,8 +39,7 @@ use gpui_component::{
     v_flex,
 };
 use llm::{Delta, Endpoint, Role};
-use openui_gpui::{ActionEvent, OpenUiView, Reply};
-use openui_gpui_lang::{merge::merge, message};
+use openui_gpui::{ActionEvent, OpenUiView, Reply, lang::message, merge};
 
 /// How long a streaming reply may go without text before the status says so. The reply keeps
 /// going: a slow local model can take minutes before its first token and pause mid-stream, so

@@ -128,10 +128,12 @@ placeholder, no pulse. A component with a pending required prop stays, the prop 
 - Draw the components. The crate has no widgets. You map each component name in your library to your own view.
 - Carry out effects: call data tools for `Fetch`, schedule `Wake`, and handle `Event`s such as `continue_conversation` or `open_url`.
 - Supply the library: a LibrarySpec JSON ([spec/prompt.md](https://github.com/thesysdev/openui/blob/main/spec/prompt.md), section 2), the same file OpenUI's JavaScript tooling uses.
+  `Library::builder()` writes one in Rust, and `Library::extend()` adds to or removes from a loaded one; a function added with `.function(name, |f| f.run(...))` is what `@name(...)` calls.
+- Prompt the model: `Library::prompt(&PromptOptions)` writes the system prompt for the library as OpenUI's `generateSystemPrompt` does, and `Library::gateway_config` the `]]>openui:config` block for OpenUI Gateway.
+- Keep a page: `message::KeptState` holds the state the person changed and the query results read (`Store::changed`, `Runtime::saved`); `Runtime::restore` brings it back, and `message::write` / `message::read` frame it with the program as a stored message.
 
 ## Not included yet
 
-- Prompt generation from a library (prompt.md). Write the system prompt yourself for now.
 - `dataSources` and provenance (lang-core 1.2.0).
 
 ## Licence

@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
 use openui_gpui_lang::runtime::Runtime;
-use openui_gpui_lang::{Element, Map, Plan, Value, js};
+use openui_gpui_lang::{Binding, Element, Map, Plan, Step, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
@@ -129,11 +130,12 @@ impl RuntimeHandle {
             .ok();
     }
 
-    /// Writes `$name` (a bound input, a dismissed callout).
-    pub fn write(&self, name: &str, value: Value, cx: &mut App) {
+    /// Writes what a control bound to `binding` reports (a bound input, a dismissed callout),
+    /// through the binding's transform when it has one.
+    pub fn write_binding(&self, binding: &Binding, value: Value, cx: &mut App) {
         self.view
             .update(cx, |view, cx| {
-                let effects = view.runtime_mut().write(name, value);
+                let effects = view.runtime_mut().write_binding(binding, value);
                 view.apply(effects, cx);
             })
             .ok();
@@ -147,6 +149,21 @@ impl RuntimeHandle {
                 view.apply(effects, cx);
             })
             .ok();
+    }
+
+    /// Hydrates an untouched default value into the runtime store once streaming finishes,
+    /// without overriding user edits or firing `on_state_change`. Safe to call during render.
+    pub fn hydrate_default(&self, form: Option<&str>, component: &str, name: &str, value: Value, cx: &mut App) {
+        let view = self.view.clone();
+        let form = form.map(str::to_string);
+        let component = component.to_string();
+        let name = name.to_string();
+        cx.defer(move |cx| {
+            view.update(cx, |view, _cx| {
+                view.hydrate_default(form.as_deref(), &component, &name, value);
+            })
+            .ok();
+        });
     }
 }
 
@@ -165,12 +182,19 @@ pub struct RenderCx<'a> {
     form: Option<FormScope>,
     flow: Flow,
     used: HashSet<ElementKey>,
+    /// Set by a control as it draws: what a click on its `FormControl`'s label does.
+    label_target: Option<LabelTarget>,
 }
 
-/// The form being rendered: its name, and the validation errors its fields show.
+/// What a click on a field's label does to its control: focus it, as HTML's `<label for>` does
+/// in OpenUI's React renderer.
+pub(crate) type LabelTarget = Rc<dyn Fn(&mut Window, &mut App)>;
+
+/// The form being rendered: its name (`None` for an unnamed one, whose fields are page level),
+/// and the validation errors its fields show.
 #[derive(Clone)]
 pub(crate) struct FormScope {
-    pub name: SharedString,
+    pub name: Option<SharedString>,
     pub validation: Entity<FormValidation>,
 }
 
@@ -206,6 +230,7 @@ impl<'a> RenderCx<'a> {
             form: None,
             flow: Flow::Column,
             used: HashSet::new(),
+            label_target: None,
         }
     }
 
@@ -239,7 +264,7 @@ impl<'a> RenderCx<'a> {
     /// Some `Query` is fetching: data-bound components show a loading state rather than "no
     /// data" (OpenUI's `useIsQueryLoading`).
     fn queries_loading(&self) -> bool {
-        self.runtime.parsed().queries.iter().any(|q| self.runtime.query_status(&q.id).0)
+        self.runtime.queries_loading()
     }
 
     /// Content may still arrive (the reply is streaming or a query is in flight). Gate
@@ -255,7 +280,7 @@ impl<'a> RenderCx<'a> {
 
     /// The form the element sits in (`Form(name, …)`), for `act` and `set_field`.
     pub fn form(&self) -> Option<&str> {
-        self.form.as_ref().map(|f| f.name.as_ref())
+        self.form.as_ref()?.name.as_deref()
     }
 
     /// The enclosing form's validation errors: fields show theirs, a primary button checks
@@ -272,6 +297,19 @@ impl<'a> RenderCx<'a> {
         out
     }
 
+    /// Names what a click on the enclosing `FormControl`'s label does to this control.
+    pub(crate) fn set_label_target(&mut self, target: LabelTarget) {
+        self.label_target = Some(target);
+    }
+
+    /// Runs `f` (drawing a field's control) and returns, with its result, the label target the
+    /// control named.
+    pub(crate) fn with_label_target<R>(&mut self, f: impl FnOnce(&mut RenderCx<'a>) -> R) -> (R, Option<LabelTarget>) {
+        let prev = self.label_target.take();
+        let out = f(self);
+        (out, std::mem::replace(&mut self.label_target, prev))
+    }
+
     /// How the enclosing container lays out the element being rendered.
     pub fn flow(&self) -> Flow {
         self.flow
@@ -285,11 +323,11 @@ impl<'a> RenderCx<'a> {
         out
     }
 
-    /// The value of a bindable prop: a bound `$name`'s current value, or the value written.
-    /// A pending prop (not arrived yet) reads as null.
+    /// The value of a bindable prop: a bound `$name`'s current value, or the value written. A
+    /// pending prop reads as null.
     pub fn bound(&self, el: &Element, prop: &str) -> Value {
         match el.props.get(prop) {
-            Some(Value::Bind(name)) => self.runtime.store().get(name).cloned().unwrap_or(Value::Null),
+            Some(Value::Bind(b)) => self.runtime.store().get(&b.target).cloned().unwrap_or(Value::Null),
             Some(Value::Pending) | None => Value::Null,
             Some(v) => v.clone(),
         }
@@ -301,6 +339,15 @@ impl<'a> RenderCx<'a> {
     /// runtime too: a widget scrolled out of a closed tab starts again from `init`.
     pub fn use_state<S: 'static>(&mut self, init: impl FnOnce(&mut Window, &mut Context<S>) -> S) -> Entity<S> {
         self.window.use_keyed_state(self.key.clone(), self.cx, |window, cx| init(window, cx))
+    }
+
+    /// [`use_state`](Self::use_state) for a sub-part of the element (a table cell's picker).
+    pub fn use_part_state<S: 'static>(
+        &mut self,
+        part: &str,
+        init: impl FnOnce(&mut Window, &mut Context<S>) -> S,
+    ) -> Entity<S> {
+        self.window.use_keyed_state(self.id(part), self.cx, |window, cx| init(window, cx))
     }
 
     /// A click handler that runs `plan` (or sends `label` with none) in the current form.
@@ -502,19 +549,63 @@ impl<'a> Props<'a> {
         })
     }
 
-    /// An action prop's plan. `None` for no action: the control then sends its label.
+    /// An action prop's plan (including legacy v0.1 `{ type, params, url, context }` objects).
+    /// `None` for no action: the control then sends its label.
     pub fn plan(&self, name: &str) -> Option<Plan> {
         match self.get(name)? {
             Value::Plan(plan) => Some(plan.clone()),
+            Value::Map(m) => legacy_action_plan(m),
             _ => None,
         }
     }
 
-    /// The `$name` a bindable prop is bound to.
-    pub fn binding(&self, name: &str) -> Option<&'a str> {
+    /// What a bindable prop is bound to, if it is. Write through it with
+    /// [`RuntimeHandle::write_binding`], so a `$target = expr($value)` transform applies.
+    pub fn binding(&self, name: &str) -> Option<&'a Arc<Binding>> {
         match self.get(name)? {
-            Value::Bind(target) => Some(target),
+            Value::Bind(b) => Some(b),
             _ => None,
         }
     }
+}
+
+/// Lowers a legacy v0.1 action object (`{ type?, params?, url?, context?, message? }`) into a [`Plan`].
+fn legacy_action_plan(m: &Map) -> Option<Plan> {
+    if !m.contains_key("type")
+        && !m.contains_key("params")
+        && !m.contains_key("url")
+        && !m.contains_key("context")
+        && !m.contains_key("message")
+    {
+        return None;
+    }
+    let action_type =
+        m.get("type").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("continue_conversation");
+    let mut params = match m.get("params") {
+        Some(Value::Map(p)) => p.clone(),
+        _ => Map::new(),
+    };
+    if let Some(url) = m.get("url").filter(|v| !v.is_null()) {
+        params.insert("url".into(), url.clone());
+    }
+    if let Some(ctx) = m.get("context").filter(|v| !v.is_null()) {
+        params.insert("context".into(), ctx.clone());
+    }
+    let step = match action_type {
+        "open_url" => {
+            let url = params.get("url").map(js::to_string).unwrap_or_default();
+            Step::OpenUrl { url }
+        }
+        "continue_conversation" => {
+            if params.keys().any(|k| k != "context") {
+                Step::Custom { name: "continue_conversation".into(), params }
+            } else {
+                let message = m.get("message").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+                let context = params.shift_remove("context");
+                Step::ToAssistant { message, context }
+            }
+        }
+        other => Step::Custom { name: other.to_string(), params },
+    };
+    Some(Plan { steps: vec![step] })
 }

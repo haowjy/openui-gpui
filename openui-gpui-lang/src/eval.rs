@@ -128,7 +128,7 @@ impl<'a> Eval<'a> {
             }
             Node::Member(o, f) => member(&self.eval(o, false), f),
             Node::Index(o, i) => index(&self.eval(o, false), &self.eval(i, false)),
-            Node::Assign(target, _) => Value::Bind(target.clone()),
+            Node::Assign(target, expr) => Value::bind(target, Some((**expr).clone())),
         }
     }
 
@@ -199,9 +199,13 @@ impl<'a> Eval<'a> {
             let mut props = Map::with_capacity(component.params.len().min(call.args.len()));
             for (param, val) in component.params.iter().zip(&call.args) {
                 let v = match val {
-                    Node::State(n) if param.bindable && schema => Value::Bind(n.clone()),
+                    Node::State(n) if param.bindable && schema => Value::bind(n, None),
                     Node::State(n) if schema => self.host.state(n),
                     Node::State(_) => Value::Expr(Box::new(val.clone())),
+                    Node::Assign(target, expr) if param.bindable && schema => {
+                        Value::bind(target, Some((**expr).clone()))
+                    }
+                    Node::Assign(target, _) if schema => self.host.state(target),
                     other => self.eval(other, schema),
                 };
                 props.insert(param.name.clone(), v);
@@ -384,10 +388,10 @@ impl<'a> Eval<'a> {
 
     fn prop(&self, value: &Value, bindable: bool, el: &Element, key: &str) -> Value {
         match value {
-            Value::Bind(target) if !bindable => self.host.state(target),
+            Value::Bind(b) if !bindable => self.host.state(&b.target),
             Value::Expr(node) => {
                 if let (Node::State(n), true) = (&**node, bindable) {
-                    return Value::Bind(n.clone());
+                    return Value::bind(n, None);
                 }
                 let prev = self.at.replace(At {
                     component: el.name.clone(),
@@ -407,7 +411,7 @@ impl<'a> Eval<'a> {
                             })
                             .collect(),
                     ),
-                    Value::Bind(target) if !bindable => self.host.state(&target),
+                    Value::Bind(b) if !bindable => self.host.state(&b.target),
                     r => r,
                 }
             }

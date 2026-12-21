@@ -1,7 +1,9 @@
 //! Tags and lists: `Tag`, `TagBlock`, `EntityList`, `ListBlock`/`ListItem`.
 
+use std::sync::Arc;
+
 use gpui::{
-    AnyElement, App, Div, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    AnyElement, App, Div, FontFeatures, InteractiveElement as _, IntoElement as _, ParentElement as _,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, IconName, StyledExt as _, h_flex, v_flex};
@@ -117,6 +119,7 @@ fn entity_row(row: Props, kind: RowKind, small: bool, index: usize, last: bool, 
     let (border, muted) = (theme.border, theme.muted_foreground);
     let left = row.text("left").unwrap_or_default();
     let right = row.text("right").unwrap_or_default();
+    let right_is_number = row.str("rightVariant") == Some("number");
     let left = markdown(rcx, &format!("rows.{index}.left"), left);
     let right = markdown(rcx, &format!("rows.{index}.right"), right);
     let cell = || div().flex_1().min_w_0().max_w(gpui::relative(0.5));
@@ -135,7 +138,8 @@ fn entity_row(row: Props, kind: RowKind, small: bool, index: usize, last: bool, 
                 .flex()
                 .justify_end()
                 .text_right()
-                .when(kind != RowKind::Header, |d| d.font_semibold())
+                .when(kind != RowKind::Header || right_is_number, |d| d.font_semibold())
+                .when(right_is_number, |d| d.font_features(FontFeatures(Arc::new(vec![("tnum".into(), 1)]))))
                 .when(kind == RowKind::Footer, |d| d.text_lg())
                 .child(right),
         )
@@ -195,7 +199,11 @@ fn list_item(el: &Element, index: usize, last: bool, style: ListStyle, rcx: &mut
         (false, true) => 20.,
     };
     let image = props.get("image").and_then(|v| match v {
-        Value::Map(m) => Props(m).str("src").filter(|s| !s.is_empty()),
+        Value::Map(m) => {
+            let p = Props(m);
+            let src = p.str("src").filter(|s| !s.is_empty())?;
+            Some((src, p.text("alt")))
+        }
         _ => None,
     });
     let group = rcx.group("item");
@@ -213,7 +221,9 @@ fn list_item(el: &Element, index: usize, last: bool, style: ListStyle, rcx: &mut
         .text_xs()
         .when(action.is_some(), |d| d.group_hover(group.clone(), |s| s.bg(accent)))
         .map(|d| match (style.image, image) {
-            (true, Some(src)) => d.child(picture(Some(src), !(el.partial && rcx.streaming()), None, rcx).size_full()),
+            (true, Some((src, alt))) => {
+                d.child(picture(Some(src), !(el.partial && rcx.streaming()), alt, rcx).size_full())
+            }
             // No frame: it would cover the indicator's hover tint.
             (true, None) => d,
             (false, _) => d.child((index + 1).to_string()),

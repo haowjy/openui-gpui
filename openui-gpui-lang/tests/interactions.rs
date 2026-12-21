@@ -112,7 +112,7 @@ fn run(dir: &Path, lib: &Arc<Library>) -> Vec<String> {
         let el = el.clone();
         let fx = match text {
             Some(text) => match el.props.get("value") {
-                Some(Value::Bind(target)) => rt.write(target, Value::Str(text)),
+                Some(Value::Bind(b)) => rt.write_binding(b, Value::Str(text)),
                 _ => {
                     let name = el.props.get("name").and_then(Value::as_str).unwrap_or("").to_string();
                     rt.set_field(form.as_deref(), "input", &name, Value::Str(text))

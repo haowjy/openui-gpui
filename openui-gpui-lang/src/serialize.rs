@@ -122,7 +122,10 @@ fn value(v: &Value, lib: &Library, named: &mut IndexMap<String, String>) -> Stri
             m.iter().map(|(k, v)| format!("{}: {}", key(k), value(v, lib, named))).collect::<Vec<_>>().join(", ")
         ),
         Value::Plan(p) => plan(p, lib),
-        Value::Bind(t) => t.clone(),
+        Value::Bind(b) => match &b.transform {
+            None => b.target.clone(),
+            Some(expr) => format!("{} = {}", b.target, node(expr, lib)),
+        },
     }
 }
 

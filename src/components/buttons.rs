@@ -2,10 +2,10 @@
 //! the runtime, or with none sends its label to the assistant. Buttons stay disabled while
 //! the reply streams, as in OpenUI's React renderer.
 
-use gpui::{AnyElement, IntoElement as _, ParentElement as _, Styled as _, div};
+use gpui::{AnyElement, App, IntoElement as _, ParentElement as _, Styled as _, div};
 use gpui_component::{
-    Disableable as _, Sizable as _, Size,
-    button::{Button, ButtonRounded, ButtonVariants as _},
+    ActiveTheme as _, Disableable as _, Sizable as _, Size,
+    button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _},
     h_flex, v_flex,
 };
 use openui_gpui_lang::Element;
@@ -19,9 +19,18 @@ pub(crate) fn register(registry: &mut Registry) {
 }
 
 /// OpenUI's variant and size on a gpui-component button.
-fn styled(button: Button, props: Props, default_variant: &str) -> Button {
+fn styled(button: Button, props: Props, default_variant: &str, cx: &App) -> Button {
     let button = match (props.str("type"), props.str("variant").unwrap_or(default_variant)) {
         (Some("destructive"), "primary") => button.danger(),
+        (Some("destructive"), "tertiary" | "ghost") => {
+            let danger = cx.theme().danger;
+            button.custom(
+                ButtonCustomVariant::new(cx)
+                    .foreground(danger)
+                    .hover(danger.opacity(0.08))
+                    .active(danger.opacity(0.14)),
+            )
+        }
         (Some("destructive"), _) => button.danger().outline(),
         (_, "primary") => button.primary(),
         (_, "tertiary" | "ghost") => button.ghost(),
@@ -45,7 +54,7 @@ fn button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     // is invalid.
     let validation = rcx.form_validation().filter(|_| forms::submits(props.str("variant"), plan.as_ref())).cloned();
     let act = rcx.on_action(label.clone(), plan);
-    styled(Button::new(rcx.key()), props, "primary")
+    styled(Button::new(rcx.key()), props, "primary", rcx.cx)
         .label(label)
         .disabled(rcx.streaming())
         .on_click(move |event, window, cx| {
@@ -59,16 +68,18 @@ fn button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 fn buttons(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let column = Props::of(el).str("direction") == Some("column");
     let children = rcx.children(el, "buttons");
-    let group = if column { v_flex().items_start() } else { h_flex().flex_wrap() };
-    group.gap_2().children(children).into_any_element()
+    let group = if column { v_flex().w_full().gap_3() } else { h_flex().flex_wrap().gap_2() };
+    group.children(children).into_any_element()
 }
 
 fn icon_button(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
     let name = props.text("name").unwrap_or_default();
     let icon = props.element("icon").and_then(|icon| icon_of(icon, rcx.cx));
-    let Some(icon) = icon else { return div().size_8().into_any_element() };
-    let button = styled(Button::new(rcx.key()), props, "secondary")
+    let Some(icon) = icon else {
+        return if rcx.loading() { div().size_8().into_any_element() } else { gpui::Empty.into_any_element() };
+    };
+    let button = styled(Button::new(rcx.key()), props, "secondary", rcx.cx)
         .icon(icon)
         .tooltip(name.clone())
         .disabled(rcx.streaming())

@@ -1,12 +1,15 @@
 //! `Input` and `TextArea`: gpui-component text inputs whose text lives in the runtime.
 
+use std::rc::Rc;
+use std::sync::Arc;
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement as _, SharedString, Styled as _,
     Subscription, Window, prelude::FluentBuilder as _,
 };
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use openui_gpui_lang::runtime::{Event, Runtime};
-use openui_gpui_lang::{Element, Value, js};
+use gpui_component::input::{Input, InputContentType, InputEvent, InputState, Textarea, TextareaState};
+use openui_gpui_lang::runtime::{Event, Runtime, SavedRead};
+use openui_gpui_lang::{Element, Map, Value, js};
 
 use super::{Field, current_value};
 use crate::render::{Props, Registry, RenderCx};
@@ -26,11 +29,48 @@ trait Widget: EventEmitter<InputEvent> + Sized + 'static {
     fn set_value(&mut self, value: SharedString, window: &mut Window, cx: &mut Context<Self>);
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>);
     fn reshape(&mut self, shape: Self::Shape, window: &mut Window, cx: &mut Context<Self>);
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>);
+}
+
+/// The `type` of an `Input`: drives masking, numeric filtering, and semantic content type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputKind {
+    Text,
+    Password,
+    Number,
+    Email,
+    Url,
+}
+
+impl InputKind {
+    fn of(el: &Element) -> InputKind {
+        match Props::of(el).str("type") {
+            Some("password") => InputKind::Password,
+            Some("number") => InputKind::Number,
+            Some("email") => InputKind::Email,
+            Some("url") => InputKind::Url,
+            _ => InputKind::Text,
+        }
+    }
+}
+
+/// Accepts partial or complete numeric entry: empty, optional leading `-`, ASCII digits, and at
+/// most one `.`.
+fn is_numeric_input(s: &str) -> bool {
+    let s = s.strip_prefix('-').unwrap_or(s);
+    let mut dot = false;
+    for b in s.bytes() {
+        match b {
+            b'0'..=b'9' => {}
+            b'.' if !dot => dot = true,
+            _ => return false,
+        }
+    }
+    true
 }
 
 impl Widget for InputState {
-    /// Masked as a password.
-    type Shape = bool;
+    type Shape = InputKind;
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         InputState::new(window, cx)
     }
@@ -43,12 +83,20 @@ impl Widget for InputState {
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.set_placeholder(placeholder, window, cx);
     }
-    fn reshape(&mut self, password: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_masked(password, window, cx);
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        InputState::focus(self, window, cx);
+    }
+    fn reshape(&mut self, kind: InputKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_masked(kind == InputKind::Password, window, cx);
+        if kind == InputKind::Number {
+            self.set_validator(|text, _| is_numeric_input(text), cx);
+        } else {
+            self.set_validator(|_, _| true, cx);
+        }
     }
 }
 
-/// The most lines a `TextArea` grows to before it scrolls.
+/// The most lines a `TextArea` auto-grows to before it scrolls (unless `rows` is larger).
 const MAX_ROWS: usize = 12;
 
 impl Widget for TextareaState {
@@ -66,8 +114,11 @@ impl Widget for TextareaState {
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.set_placeholder(placeholder, window, cx);
     }
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        TextareaState::focus(self, window, cx);
+    }
     fn reshape(&mut self, rows: usize, _: &mut Window, cx: &mut Context<Self>) {
-        self.set_auto_grow(rows, MAX_ROWS, cx);
+        self.set_auto_grow(rows, rows.max(MAX_ROWS), cx);
     }
 }
 
@@ -146,18 +197,30 @@ impl<W: Widget> TextField<W> {
 /// The widget for a text control, synced with this render.
 fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape, rcx: &mut RenderCx) -> Entity<W> {
     let field = Field::of(el, component, rcx);
-    let value = match current_value(el, rcx.runtime(), rcx.form()) {
+    let raw = current_value(el, rcx.runtime(), rcx.form());
+    let value = match &raw {
         Value::Null => SharedString::default(),
-        Value::Str(s) => s.into(),
-        v => js::to_string(&v).into(),
+        Value::Str(s) => s.clone().into(),
+        v => js::to_string(v).into(),
     };
+    if let Some(field) = &field {
+        field.validate(&raw, rcx);
+        if !raw.is_null() && !value.is_empty() {
+            field.hydrate(Value::Str(value.to_string()), rcx);
+        }
+    }
     let placeholder = Props::of(el).text("placeholder").unwrap_or_default();
     let state = rcx.use_state(TextField::<W>::new);
     let window = &mut *rcx.window;
-    state.update(rcx.cx, |s, cx| {
+    let widget = state.update(rcx.cx, |s, cx| {
         s.sync(field, value, placeholder, shape, window, cx);
         s.widget.clone()
-    })
+    });
+    let target = widget.downgrade();
+    rcx.set_label_target(Rc::new(move |window, cx| {
+        target.update(cx, |w, cx| w.focus(window, cx)).ok();
+    }));
+    widget
 }
 
 fn is_password(el: &Element) -> bool {
@@ -165,14 +228,18 @@ fn is_password(el: &Element) -> bool {
 }
 
 fn input(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let password = is_password(el);
-    let input = text_field::<InputState>(el, "Input", password, rcx);
-    Input::new(&input).when(password, |i| i.mask_toggle()).into_any_element()
+    let kind = InputKind::of(el);
+    let input = text_field::<InputState>(el, "Input", kind, rcx);
+    Input::new(&input)
+        .when(kind == InputKind::Password, |i| i.mask_toggle())
+        .when(kind == InputKind::Email, |i| i.content_type(InputContentType::EmailAddress))
+        .when(kind == InputKind::Url, |i| i.content_type(InputContentType::Url))
+        .into_any_element()
 }
 
 fn text_area(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    // React's default is 3 rows.
-    let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| (r as usize).min(MAX_ROWS));
+    // React's default is 3 rows; explicit rows > MAX_ROWS are honored without clamping down.
+    let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| r as usize);
     let area = text_field::<TextareaState>(el, "TextArea", rows, rcx);
     Textarea::new(&area).w_full().into_any_element()
 }
@@ -198,7 +265,7 @@ impl Passwords {
         let props = Props::of(el);
         if is_password(el) {
             match props.binding("value") {
-                Some(var) if !self.states.iter().any(|s| s == var) => self.states.push(var.to_string()),
+                Some(b) if !self.states.contains(&b.target) => self.states.push(b.target.clone()),
                 Some(_) => {}
                 None => {
                     if let Some(name) = props.text("name") {
@@ -210,7 +277,7 @@ impl Passwords {
                 }
             }
         }
-        let name = (el.name == "Form").then(|| props.text("name")).flatten();
+        let name = (el.name == "Form").then(|| super::form_name(el)).flatten();
         let form = name.as_deref().or(form);
         for v in el.props.values() {
             self.value(v, form);
@@ -236,30 +303,11 @@ impl Passwords {
         {
             return event;
         }
-        let typed = self.fields.iter().map(|(form, name)| runtime.field(form.as_deref(), name));
-        let bound = self.states.iter().map(|var| runtime.store().get(var).cloned().unwrap_or(Value::Null));
-        let values: Vec<Value> =
-            typed.chain(bound).filter(|v| !v.is_null() && *v != Value::Str(String::new())).collect();
+        let values = self.typed(runtime);
         if let Value::Map(state) = &mut event.form_state {
-            for (form, name) in &self.fields {
-                match form {
-                    Some(f) => {
-                        if let Some(Value::Map(fields)) = state.get_mut(f) {
-                            fields.shift_remove(name);
-                        }
-                    }
-                    None => {
-                        state.shift_remove(name);
-                    }
-                }
-            }
-            for name in &self.states {
-                state.shift_remove(name);
-            }
+            self.remove(state, &values);
         }
-        // Copies of a password elsewhere (another `$state` an action set to it, an action's
-        // context or message that reads it) go by value.
-        scrub(&mut event.form_state, &values);
+        // Copies in the action's params (an `@ToAssistant` context) or message go by value.
         event.params.retain(|_, v| !values.contains(v));
         event.params.values_mut().for_each(|v| scrub(v, &values));
         if values.iter().any(|v| matches!(v, Value::Str(s) if *s == event.message)) {
@@ -267,6 +315,91 @@ impl Passwords {
         }
         event
     }
+
+    /// The page's state with what was typed into password inputs taken out, for the host to keep
+    /// (`OpenUiView::kept`, `on_state_change`): a stored page's state travels
+    /// with the conversation, so it follows the same rule as an event to the assistant.
+    pub(crate) fn strip_state(&self, mut state: Map, runtime: &Runtime) -> Map {
+        if self.fields.is_empty() && self.states.is_empty() {
+            return state;
+        }
+        self.remove(&mut state, &self.typed(runtime));
+        state
+    }
+
+    pub(crate) fn protect_reads(&self, runtime: &mut Runtime) {
+        if !self.fields.is_empty() || !self.states.is_empty() {
+            runtime.protect_reads(|name| {
+                self.states.iter().any(|state| state == name)
+                    || self.fields.iter().any(|(form, field)| form.as_deref().unwrap_or(field) == name)
+            });
+        }
+    }
+
+    /// Kept query reads with what was typed into password inputs taken out of what they asked
+    /// and what came back: a query given the password (`Query("sign_in", {password: $pw})`)
+    /// would otherwise carry it into the stored message.
+    pub(crate) fn strip_reads<'a>(&self, reads: impl Iterator<Item = &'a mut SavedRead>, runtime: &Runtime) {
+        if self.fields.is_empty() && self.states.is_empty() {
+            return;
+        }
+        let values = self.typed(runtime);
+        if values.is_empty() {
+            return;
+        }
+        let strip = |v: &mut Value| {
+            if values.contains(v) {
+                *v = Value::Null;
+            }
+            scrub(v, &values);
+        };
+        for read in reads {
+            strip(&mut read.args);
+            // The value is shared with the runtime's cache: copied only when it holds a password.
+            if holds(&read.value, &values) {
+                strip(Arc::make_mut(&mut read.value));
+            }
+        }
+    }
+
+    /// What was typed into the page's password inputs (the empty ones left out).
+    fn typed(&self, runtime: &Runtime) -> Vec<Value> {
+        let typed = self.fields.iter().map(|(form, name)| runtime.field(form.as_deref(), name));
+        let bound = self.states.iter().map(|var| runtime.store().get(var).cloned().unwrap_or(Value::Null));
+        typed.chain(bound).filter(|v| !v.is_null() && *v != Value::Str(String::new())).collect()
+    }
+
+    /// Takes the password fields and `$bindings` out of `state`, and any copy of `values`
+    /// elsewhere in it (another `$state` an action set to one).
+    fn remove(&self, state: &mut Map, values: &[Value]) {
+        for (form, name) in &self.fields {
+            match form {
+                Some(f) => {
+                    if let Some(Value::Map(fields)) = state.get_mut(f) {
+                        fields.shift_remove(name);
+                    }
+                }
+                None => {
+                    state.shift_remove(name);
+                }
+            }
+        }
+        for name in &self.states {
+            state.shift_remove(name);
+        }
+        state.retain(|_, v| !values.contains(v));
+        state.values_mut().for_each(|v| scrub(v, values));
+    }
+}
+
+/// Whether `value` is, or holds anywhere inside it, one of `secrets`.
+fn holds(value: &Value, secrets: &[Value]) -> bool {
+    secrets.contains(value)
+        || match value {
+            Value::List(items) => items.iter().any(|v| holds(v, secrets)),
+            Value::Map(m) => m.values().any(|v| holds(v, secrets)),
+            _ => false,
+        }
 }
 
 /// `value` without the entries and items equal to one of `secrets`.

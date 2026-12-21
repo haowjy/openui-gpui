@@ -20,16 +20,25 @@
 //! - [`Registry`]: component name → render function; add or override entries.
 //! - [`RenderCx`]: what a render function gets (props, children, widget state, actions).
 //! - [`Tools`]: how `Query`/`Mutation` statements reach the host's data.
+//! - [`lang`]: the parser and runtime underneath (`openui-gpui-lang`), for the types the API above
+//!   hands out ([`Runtime`](lang::runtime::Runtime), [`Plan`](lang::Plan),
+//!   [`PromptOptions`](lang::PromptOptions), [`message`](lang::message)), so a host needs no
+//!   direct dependency on it, nor one that could drift to another version.
 
+mod charts;
 mod components;
 mod render;
+pub mod theme;
 mod view;
 
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
-pub use openui_gpui_lang::runtime::{Event as ActionEvent, Reply, ToolError};
-pub use openui_gpui_lang::{Element, Library, Map, Value};
+/// The parser and runtime this crate renders with; the re-exports below are its everyday types.
+pub use openui_gpui_lang as lang;
+pub use openui_gpui_lang::message::KeptState;
+pub use openui_gpui_lang::runtime::{Event as ActionEvent, Reply, SavedRead, ToolError};
+pub use openui_gpui_lang::{ComponentGroup, Element, Library, Map, Problem, Value, merge, merge_with_root};
 pub use render::{ElementKey, Flow, Props, Registry, RenderCx, RenderFn, RuntimeHandle, placeholder};
 pub use view::{OpenUiView, Tools};
 
@@ -56,4 +65,40 @@ pub fn standard_library() -> Arc<Library> {
         Arc::new(library)
     });
     LIBRARY.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use openui_gpui_lang::PromptOptions;
+
+    /// The prompt options `assets/` was generated with (`openuiPromptOptions`), read back from the
+    /// Gateway block, which carries them.
+    fn vendored_options() -> PromptOptions {
+        let config = super::GATEWAY_SYSTEM_PROMPT.strip_prefix("]]>openui:config\n").unwrap();
+        let config: serde_json::Value = serde_json::from_str(config).unwrap();
+        let strings = |key: &str| -> Vec<String> {
+            config["systemPromptOptions"][key].as_array().unwrap().iter().map(|s| s.as_str().unwrap().into()).collect()
+        };
+        PromptOptions {
+            examples: strings("examples"),
+            additional_rules: strings("additionalRules"),
+            ..PromptOptions::default()
+        }
+    }
+
+    #[test]
+    fn standard_prompt_matches_react() {
+        let prompt = super::standard_library().prompt(&vendored_options());
+        if prompt != super::SYSTEM_PROMPT {
+            let at = prompt.bytes().zip(super::SYSTEM_PROMPT.bytes()).position(|(a, b)| a != b).unwrap_or(0);
+            let ours = &prompt[at.saturating_sub(80)..(at + 200).min(prompt.len())];
+            let react = &super::SYSTEM_PROMPT[at.saturating_sub(80)..(at + 200).min(super::SYSTEM_PROMPT.len())];
+            panic!("differs at byte {at}:\n--- ours\n{ours}\n--- react\n{react}");
+        }
+    }
+
+    #[test]
+    fn standard_gateway_config_matches_react() {
+        assert_eq!(super::standard_library().gateway_config(&vendored_options(), None), super::GATEWAY_SYSTEM_PROMPT);
+    }
 }

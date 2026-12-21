@@ -2,7 +2,7 @@
 //! UI-free: every call returns the [`Effect`]s the host carries out (fetch a tool, wake later,
 //! hand an event to the app, redraw), and the host answers fetches with [`Runtime::deliver`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -10,9 +10,10 @@ use indexmap::IndexMap;
 use crate::eval::{Eval, Host};
 use crate::js;
 use crate::library::Library;
+use crate::message::KeptState;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
-use crate::value::{Element, Map, Node, Plan, Step, Value};
+use crate::value::{Binding, Element, Map, Node, Plan, Step, Value};
 
 /// What the host does next.
 #[derive(Clone, Debug, PartialEq)]
@@ -61,8 +62,12 @@ pub enum ToolError {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SavedRead {
     pub args: Value,
+    /// On the clock the host passes to [`Runtime::deliver`]. It is stored with the page, so
+    /// use one that means the same later (`OpenUiView` passes Unix milliseconds).
     pub at_ms: u64,
-    pub value: Value,
+    /// Shared with the runtime's cache, so keeping the page (on every state change) copies no
+    /// result.
+    pub value: Arc<Value>,
 }
 
 /// The state store (spec §5.1): a flat map; a value still at its declared default may be
@@ -76,6 +81,10 @@ pub struct Store {
 impl Store {
     pub fn get(&self, name: &str) -> Option<&Value> {
         self.values.get(name)
+    }
+
+    pub fn is_pristine(&self, name: &str) -> bool {
+        self.pristine.contains(name)
     }
 
     /// Returns whether the value changed.
@@ -129,15 +138,34 @@ impl Store {
     }
 }
 
+/// A query statement: which fetch it shows. Its data, loading and failure live in the cache
+/// entry under `key`, so queries asking the same thing share one fetch and one answer.
 #[derive(Clone, Debug, Default)]
 struct QueryState {
-    /// The latest result, the args it answered, and when it came.
-    result: Option<(Value, String, u64)>,
-    /// The key (tool + args) of the last fetch asked for.
-    asked: Option<String>,
-    in_flight: Option<u64>,
-    error: Option<Problem>,
+    /// Tool and canonical args of what it asks now.
+    key: Option<String>,
+    /// What it asked before; shown while `key` has no answer yet.
+    prev_key: Option<String>,
     next_refresh_ms: Option<u64>,
+}
+
+/// One fetch by key (tool + canonical args).
+#[derive(Clone, Debug)]
+struct Entry {
+    args: Value,
+    data: Option<Arc<Value>>,
+    /// When `data` came.
+    at_ms: u64,
+    in_flight: Option<u64>,
+    /// Live data that must not leave the runtime as a saved read.
+    private: bool,
+    /// The last fetch failed (without the statement: every query on the key shares it).
+    error: Option<Problem>,
+}
+
+struct RestoredRead {
+    read: SavedRead,
+    private: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -145,12 +173,12 @@ enum MutationStatus {
     Idle,
     Loading(u64),
     Success(Value),
-    Error(String),
+    Error(Problem),
 }
 
 /// A plan waiting on a mutation it ran.
 struct Waiting {
-    on: u64,
+    tool: String,
     rest: Vec<Step>,
     form: Option<String>,
 }
@@ -160,11 +188,12 @@ pub struct Runtime {
     parsed: Parsed,
     store: Store,
     queries: IndexMap<String, QueryState>,
+    cache: HashMap<String, Entry>,
     mutations: IndexMap<String, MutationStatus>,
-    saved: IndexMap<String, SavedRead>,
+    saved: IndexMap<String, RestoredRead>,
     reply: Reply,
     next_id: u64,
-    waiting: Option<Waiting>,
+    waiting: HashMap<u64, Waiting>,
     /// The shortest refresh interval honoured.
     pub min_refresh_ms: u64,
     now_ms: u64,
@@ -177,11 +206,12 @@ impl Runtime {
             parsed: Parsed::default(),
             store: Store::default(),
             queries: IndexMap::new(),
+            cache: HashMap::new(),
             mutations: IndexMap::new(),
             saved: IndexMap::new(),
             reply: Reply::Streaming,
             next_id: 0,
-            waiting: None,
+            waiting: HashMap::new(),
             min_refresh_ms: 0,
             now_ms: 0,
         }
@@ -199,24 +229,80 @@ impl Runtime {
         &self.store
     }
 
-    /// Restores what a stored page kept: state the person set, and saved query results.
-    pub fn restore(&mut self, state: &Map, saved: IndexMap<String, SavedRead>) {
-        self.store.initialize(&Map::new(), state);
-        self.saved = saved;
+    /// Restores what a stored page kept: state the person set, and saved query results. A query
+    /// whose args read the restored state asks again.
+    pub fn restore(&mut self, kept: KeptState) -> Vec<Effect> {
+        self.install_kept(kept);
+        let mut out = vec![Effect::Redraw];
+        out.extend(self.run_queries(&HashSet::new()));
+        out
+    }
+
+    fn install_kept(&mut self, kept: KeptState) {
+        self.store.initialize(&Map::new(), &kept.state);
+        self.saved = kept.saved.into_iter().map(|(id, read)| (id, RestoredRead { read, private: false })).collect();
     }
 
     /// Query results read this time (or saved before), to keep with the page.
     pub fn saved(&self) -> IndexMap<String, SavedRead> {
-        let mut out = self.saved.clone();
-        for (id, q) in &self.queries {
-            if let Some((value, args, at_ms)) = &q.result {
-                let args = serde_json::from_str::<serde_json::Value>(args)
-                    .map(|j| Value::from_json(&j))
-                    .unwrap_or(Value::Null);
-                out.insert(id.clone(), SavedRead { args, at_ms: *at_ms, value: value.clone() });
+        let mut out: IndexMap<_, _> = self
+            .saved
+            .iter()
+            .filter(|(_, saved)| !saved.private)
+            .map(|(id, saved)| (id.clone(), saved.read.clone()))
+            .collect();
+        for id in self.queries.keys() {
+            if let Some(e) = self.shown(id) {
+                if e.private {
+                    out.shift_remove(id);
+                } else if let Some(value) = &e.data {
+                    out.insert(id.clone(), SavedRead { args: e.args.clone(), at_ms: e.at_ms, value: value.clone() });
+                }
             }
         }
         out
+    }
+
+    /// Keeps queries that read private state out of [`Self::saved`], without changing
+    /// their live values. Mark the cache entries, not just the statement: other queries
+    /// can show the same entry, and a query can keep showing it while asking for new args.
+    pub fn protect_reads(&mut self, private_state: impl Fn(&str) -> bool) {
+        let mut private = HashSet::new();
+        loop {
+            let before = private.len();
+            for q in &self.parsed.queries {
+                if private.contains(q.id.as_str()) {
+                    continue;
+                }
+                let mut reads_private = q.deps.iter().any(|name| private_state(name));
+                if let Some(tool) = &q.tool {
+                    tool.walk(&mut |node| {
+                        reads_private |= matches!(node, Node::State(name) if private_state(name));
+                    });
+                }
+                if !reads_private
+                    && !q
+                        .waits_for
+                        .iter()
+                        .any(|id| private.contains(id.as_str()) || self.shown(id).is_some_and(|e| e.private))
+                {
+                    continue;
+                }
+                private.insert(q.id.as_str());
+                if let Some(saved) = self.saved.get_mut(&q.id) {
+                    saved.private = true;
+                }
+                let state = &self.queries[&q.id];
+                for key in [&state.key, &state.prev_key].into_iter().flatten() {
+                    if let Some(entry) = self.cache.get_mut(key) {
+                        entry.private = true;
+                    }
+                }
+            }
+            if before == private.len() {
+                break;
+            }
+        }
     }
 
     /// A new parse of the program, and where its reply stands. For [`Reply::Ended`], pass a
@@ -224,6 +310,14 @@ impl Runtime {
     /// the page keeps what arrived (its pending values draw as nothing). Only an ended reply
     /// runs queries.
     pub fn set_program(&mut self, parsed: Parsed, reply: Reply) -> Vec<Effect> {
+        self.set_program_with_kept(parsed, reply, None)
+    }
+
+    /// Installs a stored program and its context together, then runs the new program's queries.
+    pub fn set_program_with_kept(&mut self, parsed: Parsed, reply: Reply, kept: Option<KeptState>) -> Vec<Effect> {
+        if let Some(kept) = kept {
+            self.install_kept(kept);
+        }
         self.store.initialize(&parsed.state, &Map::new());
         self.queries.retain(|id, _| parsed.queries.iter().any(|q| q.id == *id));
         for q in &parsed.queries {
@@ -240,51 +334,90 @@ impl Runtime {
         out
     }
 
-    fn cycle_members(&self) -> HashSet<String> {
-        self.parsed.cycles.iter().cloned().collect()
-    }
-
-    /// Fetches every query whose tool or args changed, or that `force` names.
+    /// Fetches what each query asks that has no answer yet, and again for the queries `force`
+    /// names. A query reading another's result waits until that one has data.
     fn run_queries(&mut self, force: &HashSet<String>) -> Vec<Effect> {
         if self.reply != Reply::Ended {
             return Vec::new();
         }
-        let blocked = self.cycle_members();
         let mut out = Vec::new();
-        let infos = self.parsed.queries.clone();
-        for q in &infos {
-            if blocked.contains(&q.id) {
-                continue;
-            }
-            // A query reading another waits for that one's result.
-            if q.waits_for.iter().any(|w| blocked.contains(w) || self.queries.get(w).is_none_or(|s| s.result.is_none()))
-            {
-                continue;
-            }
-            let (tool, args) = {
-                let host = Page(self);
-                let ev = Eval::new(&self.lib, &host);
-                let tool = q.tool.as_ref().map_or(Value::Null, |t| ev.eval(t, false));
-                let args = q.args.as_ref().map_or(Value::Map(Map::new()), |a| ev.eval(a, false));
-                (tool, args)
-            };
-            let tool = match tool {
-                Value::Str(s) => s,
-                Value::Null => continue,
-                v => js::to_string(&v),
-            };
-            let key = format!("{tool}\u{0}{}", args.to_json());
-            let state = self.queries.entry(q.id.clone()).or_default();
-            if state.asked.as_deref() == Some(&key) && !force.contains(&q.id) {
-                continue;
-            }
-            self.next_id += 1;
-            let id = self.next_id;
-            state.asked = Some(key);
-            state.in_flight = Some(id);
-            out.push(Effect::Fetch { id, statement: q.id.clone(), tool, args, mutation: false });
+        let mut done = HashSet::new();
+        let first_id = self.next_id;
+        for i in 0..self.parsed.queries.len() {
+            self.run_query(i, force, first_id, &mut done, &mut out);
         }
+        // Drop answers no query shows any more.
+        let queries = &self.queries;
+        self.cache
+            .retain(|k, _| queries.values().any(|q| q.key.as_deref() == Some(k) || q.prev_key.as_deref() == Some(k)));
         out
+    }
+
+    /// Runs the queries this one reads first, so a cached answer they find this pass unblocks it
+    /// whatever order the statements come in.
+    fn run_query(
+        &mut self,
+        index: usize,
+        force: &HashSet<String>,
+        first_id: u64,
+        done: &mut HashSet<usize>,
+        out: &mut Vec<Effect>,
+    ) {
+        if !done.insert(index) {
+            return;
+        }
+        let q = &self.parsed.queries[index];
+        let (id, waits_for) = (q.id.clone(), q.waits_for.clone());
+        if self.parsed.cycles.contains(&id) {
+            return;
+        }
+        for dep in &waits_for {
+            if let Some(i) = self.parsed.queries.iter().position(|q| q.id == *dep) {
+                self.run_query(i, force, first_id, done, out);
+            }
+        }
+        if waits_for.iter().any(|w| self.shown(w).is_none()) {
+            return;
+        }
+        let (tool, args) = {
+            let q = &self.parsed.queries[index];
+            let host = Page(self);
+            let ev = Eval::new(&self.lib, &host);
+            let tool = q.tool.as_ref().map_or(Value::Null, |t| ev.eval(t, false));
+            let args = q.args.as_ref().map_or(Value::Map(Map::new()), |a| ev.eval(a, false));
+            (tool, args)
+        };
+        let tool = match tool {
+            Value::Str(s) => s,
+            Value::Null => return,
+            v => js::to_string(&v),
+        };
+        let key = format!("{tool}\u{0}{}", sorted_keys(args.to_json()));
+        let refresh = self.refresh_ms(&id);
+        let state = self.queries.entry(id.clone()).or_default();
+        if state.key.as_deref() != Some(key.as_str()) {
+            state.prev_key = state.key.replace(key.clone());
+        }
+        let entry = self.cache.entry(key).or_insert_with(|| Entry {
+            args: args.clone(),
+            data: None,
+            at_ms: 0,
+            in_flight: None,
+            private: false,
+            error: None,
+        });
+        let settled = entry.data.is_some() || entry.error.is_some();
+        // Started already this pass (another query asking the same, or this one forced twice).
+        let fresh = entry.in_flight.is_some_and(|i| i > first_id);
+        if !fresh && (force.contains(&id) || (!settled && entry.in_flight.is_none())) {
+            self.next_id += 1;
+            entry.in_flight = Some(self.next_id);
+            entry.error = None;
+            state.next_refresh_ms = None;
+            out.push(Effect::Fetch { id: self.next_id, statement: id, tool, args, mutation: false });
+        } else if entry.in_flight.is_none() && state.next_refresh_ms.is_none() {
+            state.next_refresh_ms = refresh.and_then(|r| self.now_ms.checked_add(r));
+        }
     }
 
     /// A fetch came back.
@@ -294,70 +427,51 @@ impl Runtime {
             self.mutations.iter().find(|(_, s)| matches!(s, MutationStatus::Loading(i) if *i == id))
         {
             let name = name.clone();
+            let w = self.waiting.remove(&id);
             let ok = result.is_ok();
             let status = match result {
                 Ok(v) => MutationStatus::Success(v),
-                Err(e) => MutationStatus::Error(self.tool_problem(&name, e, Source::Mutation).message),
+                Err(e) => {
+                    let tool = w.as_ref().map_or("", |w| &w.tool);
+                    MutationStatus::Error(tool_problem(Some(&name), tool, e, Source::Mutation))
+                }
             };
             self.mutations.insert(name, status);
             let mut out = vec![Effect::Redraw];
-            if let Some(w) = self.waiting.take_if(|w| w.on == id)
+            if let Some(w) = w
                 && ok
             {
                 out.extend(self.run_steps(w.rest, w.form));
             }
             return out;
         }
-        let Some((name, state)) = self.queries.iter_mut().find(|(_, s)| s.in_flight == Some(id)) else {
-            // An answer for args that have since changed.
+        let Some((key, entry)) = self.cache.iter_mut().find(|(_, e)| e.in_flight == Some(id)) else {
+            // Superseded by a later fetch of the same thing.
             return Vec::new();
         };
-        let name = name.clone();
-        state.in_flight = None;
-        let asked = state.asked.clone().unwrap_or_default();
-        let args = asked.split_once('\u{0}').map_or(String::new(), |(_, a)| a.to_string());
+        entry.in_flight = None;
+        let key = key.clone();
+        if !self.queries.values().any(|q| q.key.as_deref() == Some(key.as_str())) {
+            // An answer for args that have since changed.
+            return Vec::new();
+        }
         match result {
             Ok(v) => {
-                state.result = Some((v, args, now_ms));
-                state.error = None;
+                entry.data = Some(Arc::new(v));
+                entry.at_ms = now_ms;
+                for q in self.queries.values_mut().filter(|q| q.key.as_deref() == Some(key.as_str())) {
+                    q.prev_key = None;
+                }
             }
             Err(e) => {
-                let p = self.tool_problem(&name, e, Source::Query);
-                self.queries[&name].error = Some(p);
+                let tool = key.split_once('\u{0}').map_or("", |(t, _)| t);
+                entry.error = Some(tool_problem(None, tool, e, Source::Query));
             }
         }
-        let refresh = self.refresh_ms(&name);
-        let state = &mut self.queries[&name];
-        state.next_refresh_ms = refresh.map(|r| now_ms + r);
         let mut out = vec![Effect::Redraw];
         out.extend(self.run_queries(&HashSet::new()));
         out.extend(self.wake());
         out
-    }
-
-    fn tool_problem(&self, statement: &str, e: ToolError, source: Source) -> Problem {
-        let tool = self
-            .parsed
-            .queries
-            .iter()
-            .find(|q| q.id == statement)
-            .and_then(|q| q.tool.clone())
-            .or_else(|| self.parsed.mutations.iter().find(|m| m.id == statement).and_then(|m| m.tool.clone()));
-        let tool = match tool {
-            Some(Node::Str(s)) => s,
-            _ => String::new(),
-        };
-        let mut p = match e {
-            ToolError::NotFound { tools } => {
-                let mut p = Problem::new(source, "tool-not-found", format!("No data tool \"{tool}\""));
-                p.hint = Some(format!("Tools: {}", tools.join(", ")));
-                p
-            }
-            ToolError::Failed(m) => Problem::new(source, "tool-error", m),
-        };
-        p.statement_id = Some(statement.to_string());
-        p.tool_name = Some(tool);
-        p
     }
 
     fn refresh_ms(&self, name: &str) -> Option<u64> {
@@ -368,7 +482,17 @@ impl Runtime {
     }
 
     fn wake(&self) -> Option<Effect> {
-        self.queries.values().filter_map(|q| q.next_refresh_ms).min().map(|at_ms| Effect::Wake { at_ms })
+        if self.reply != Reply::Ended {
+            return None;
+        }
+        // A shared fetch can leave another reader's deadline due. Its delivery will re-arm
+        // the timer; waking before then would repeatedly tick at the same past deadline.
+        self.queries
+            .iter()
+            .filter(|(id, _)| !self.in_flight(id))
+            .filter_map(|(_, q)| q.next_refresh_ms)
+            .min()
+            .map(|at_ms| Effect::Wake { at_ms })
     }
 
     /// Time passed: due refreshes fetch again.
@@ -377,7 +501,7 @@ impl Runtime {
         let due: HashSet<String> = self
             .queries
             .iter()
-            .filter(|(_, q)| q.next_refresh_ms.is_some_and(|t| t <= now_ms) && q.in_flight.is_none())
+            .filter(|(id, q)| q.next_refresh_ms.is_some_and(|t| t <= now_ms) && !self.in_flight(id))
             .map(|(id, _)| id.clone())
             .collect();
         for id in &due {
@@ -391,20 +515,55 @@ impl Runtime {
     /// Fetches every query again (a Refresh button); a failed one retries.
     pub fn refresh(&mut self) -> Vec<Effect> {
         let all: HashSet<String> = self.queries.keys().cloned().collect();
-        for q in self.queries.values_mut() {
-            q.asked = None;
-            q.error = None;
-        }
         self.run_queries(&all)
+    }
+
+    /// Retries only queries that failed, leaving succeeded queries untouched.
+    pub fn retry_failed(&mut self) -> Vec<Effect> {
+        let failed: HashSet<String> =
+            self.queries.keys().filter(|id| self.entry(id).is_some_and(|e| e.error.is_some())).cloned().collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        self.run_queries(&failed)
     }
 
     /// When a query's shown value was read: now-ish for a live one, earlier for a saved one;
     /// None while it shows its defaults.
     pub fn read_at(&self, statement: &str) -> Option<u64> {
-        match self.queries.get(statement).and_then(|q| q.result.as_ref()) {
-            Some((.., at)) => Some(*at),
-            None => self.saved.get(statement).map(|s| s.at_ms),
+        match self.shown(statement) {
+            Some(e) => Some(e.at_ms),
+            None => self.saved.get(statement).map(|s| s.read.at_ms),
         }
+    }
+
+    /// The cache entry of what a query asks now.
+    fn entry(&self, statement: &str) -> Option<&Entry> {
+        self.cache.get(self.queries.get(statement)?.key.as_ref()?)
+    }
+
+    /// The entry whose answer a query shows: what it asks now, or while that has none, what it
+    /// asked before.
+    fn shown(&self, statement: &str) -> Option<&Entry> {
+        let q = self.queries.get(statement)?;
+        [&q.key, &q.prev_key].into_iter().flatten().filter_map(|k| self.cache.get(k)).find(|e| e.data.is_some())
+    }
+
+    fn in_flight(&self, statement: &str) -> bool {
+        self.entry(statement).is_some_and(|e| e.in_flight.is_some())
+    }
+
+    /// Fetching, or waiting on a query that is: derived on every read, so a query whose input
+    /// will never come (a `null` tool, a failure) doesn't leave its readers loading.
+    fn pending(&self, statement: &str, seen: &mut HashSet<String>) -> bool {
+        if !seen.insert(statement.to_string()) {
+            return false;
+        }
+        if self.in_flight(statement) {
+            return true;
+        }
+        let Some(q) = self.parsed.queries.iter().find(|q| q.id == statement) else { return false };
+        q.waits_for.iter().any(|w| self.shown(w).is_none()) && q.waits_for.iter().any(|w| self.pending(w, seen))
     }
 
     /// Writes a `$name` (a bound input, `@Set`).
@@ -415,6 +574,19 @@ impl Runtime {
         let mut out = vec![Effect::Redraw];
         out.extend(self.run_queries(&HashSet::new()));
         out
+    }
+
+    /// Writes what a control bound to `binding` reports: as is, or through its transform with
+    /// `$value` as `value` (`$target = expr($value)`).
+    pub fn write_binding(&mut self, binding: &Binding, value: Value) -> Vec<Effect> {
+        let value = match &binding.transform {
+            None => value,
+            Some(expr) => {
+                let host = PageWithExtra { runtime: self, extra: ("$value", &value) };
+                Eval::new(&self.lib, &host).eval(expr, false)
+            }
+        };
+        self.write(&binding.target, value)
     }
 
     /// A form field's value (unwrapped), in form `form` or at page level.
@@ -450,6 +622,37 @@ impl Runtime {
             }
         };
         if self.store.set(&key, v, false) { vec![Effect::Redraw] } else { Vec::new() }
+    }
+
+    /// Hydrates a form field's default value only if it is not yet present in the store,
+    /// preserving pristine status so untouched defaults do not count as user edits.
+    /// Returns whether the store was updated.
+    pub fn hydrate_default(&mut self, form: Option<&str>, component: &str, name: &str, value: Value) -> bool {
+        let mut wrapped = Map::new();
+        wrapped.insert("value".into(), value);
+        wrapped.insert("componentType".into(), Value::Str(component.to_string()));
+        match form {
+            None => {
+                if self.store.get(name).is_some() {
+                    return false;
+                }
+                self.store.set(name, Value::Map(wrapped), true)
+            }
+            Some(f) => {
+                if let Some(Value::Map(m)) = self.store.get(f)
+                    && m.contains_key(name)
+                {
+                    return false;
+                }
+                let pristine = self.store.get(f).is_none() || self.store.is_pristine(f);
+                let mut data = match self.store.get(f) {
+                    Some(Value::Map(m)) => m.clone(),
+                    _ => Map::new(),
+                };
+                data.insert(name.to_string(), Value::Map(wrapped));
+                self.store.set(f, Value::Map(data), pristine)
+            }
+        }
     }
 
     fn form_state(&self, form: Option<&str>) -> Value {
@@ -500,15 +703,13 @@ impl Runtime {
                     self.next_id += 1;
                     let id = self.next_id;
                     self.mutations.insert(statement.clone(), MutationStatus::Loading(id));
+                    let tool_name = tool.clone();
                     out.push(Effect::Fetch { id, statement, tool, args, mutation: true });
                     // The rest waits for it; a failure stops them.
-                    self.waiting = Some(Waiting { on: id, rest: steps.collect(), form });
+                    self.waiting.insert(id, Waiting { tool: tool_name, rest: steps.collect(), form });
                     return out;
                 }
                 Step::Run { statement, mutation: false } => {
-                    if let Some(q) = self.queries.get_mut(&statement) {
-                        q.asked = None;
-                    }
                     out.extend(self.run_queries(&HashSet::from([statement])));
                 }
                 Step::ToAssistant { message, context } => {
@@ -563,47 +764,69 @@ impl Runtime {
         out
     }
 
-    /// The tree to draw, worked out with the current state and results.
+    /// The tree to draw, worked out with the current state and results, and every problem: the
+    /// parser's, the evaluation's, and failed fetches and mutations.
     pub fn tree(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
         let host = Page(self);
         let ev = Eval::new(&self.lib, &host);
         let tree = ev.root(&self.parsed);
-        let problems = ev.problems.into_inner();
-        (tree, problems)
-    }
-
-    /// Every problem: the parser's, the runtime's, and failed fetches.
-    pub fn problems(&self) -> Vec<Problem> {
-        self.tree_and_problems().1
-    }
-
-    /// The tree to draw and every problem, from one evaluation.
-    pub fn tree_and_problems(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
-        let (tree, runtime) = self.tree();
         let mut out = self.parsed.errors.clone();
-        out.extend(runtime);
-        out.extend(self.queries.values().filter_map(|q| q.error.clone()));
+        out.extend(ev.problems.into_inner());
+        out.extend(self.queries.keys().filter_map(|id| {
+            let mut p = self.entry(id)?.error.clone()?;
+            p.statement_id = Some(id.clone());
+            Some(p)
+        }));
+        out.extend(self.mutations.values().filter_map(|m| match m {
+            MutationStatus::Error(p) => Some(p.clone()),
+            _ => None,
+        }));
         (tree, out)
     }
 
-    /// A query is fetching, and whether it has failed.
+    /// Every problem [`tree`](Self::tree) reports.
+    pub fn problems(&self) -> Vec<Problem> {
+        self.tree().1
+    }
+
+    /// A query is fetching (or waiting on one that is), and whether its last fetch failed.
     pub fn query_status(&self, statement: &str) -> (bool, bool) {
-        self.queries.get(statement).map_or((false, false), |q| (q.in_flight.is_some(), q.error.is_some()))
+        (self.pending(statement, &mut HashSet::new()), self.entry(statement).is_some_and(|e| e.error.is_some()))
+    }
+
+    /// True while any query is fetching.
+    pub fn queries_loading(&self) -> bool {
+        self.queries.keys().any(|id| self.in_flight(id))
     }
 
     fn query_value(&self, name: &str) -> Option<Value> {
-        let state = self.queries.get(name)?;
-        if let Some((v, ..)) = &state.result {
-            return Some(v.clone());
+        self.queries.get(name)?;
+        if let Some(e) = self.shown(name) {
+            return e.data.as_deref().cloned();
         }
-        // Saved earlier: the same args first, else any.
+        // Saved earlier, whatever it asked then: shown until a live answer comes.
         if let Some(saved) = self.saved.get(name) {
-            return Some(saved.value.clone());
+            return Some((*saved.read.value).clone());
         }
         let q = self.parsed.queries.iter().find(|q| q.id == name)?;
         let host = Page(self);
         Some(q.defaults.as_ref().map_or(Value::Null, |d| Eval::new(&self.lib, &host).eval(d, false)))
     }
+}
+
+/// A failed fetch as a problem; a query's statement is filled in when it is reported.
+fn tool_problem(statement: Option<&str>, tool: &str, e: ToolError, source: Source) -> Problem {
+    let mut p = match e {
+        ToolError::NotFound { tools } => {
+            let mut p = Problem::new(source, "tool-not-found", format!("No data tool \"{tool}\""));
+            p.hint = Some(format!("Tools: {}", tools.join(", ")));
+            p
+        }
+        ToolError::Failed(m) => Problem::new(source, "tool-error", m),
+    };
+    p.statement_id = statement.map(str::to_string);
+    p.tool_name = Some(tool.to_string());
+    p
 }
 
 /// The runtime as the evaluator's host.
@@ -623,7 +846,7 @@ impl Host for Page<'_> {
                 MutationStatus::Idle => ("idle", Value::Null, Value::Null),
                 MutationStatus::Loading(_) => ("loading", Value::Null, Value::Null),
                 MutationStatus::Success(v) => ("success", v.clone(), Value::Null),
-                MutationStatus::Error(e) => ("error", Value::Null, Value::Str(e.clone())),
+                MutationStatus::Error(p) => ("error", Value::Null, Value::Str(p.message.clone())),
             };
             let mut m = Map::new();
             m.insert("status".into(), Value::Str(s.into()));
@@ -632,5 +855,49 @@ impl Host for Page<'_> {
             return Value::Map(m);
         }
         Value::Null
+    }
+
+    fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
+        match self.0.lib.call(name).and_then(|c| c.run.as_ref()) {
+            Some(run) => run(args),
+            None => Err(format!("no implementation of @{name}")),
+        }
+    }
+}
+
+/// Overlay host that binds one extra `$state` variable (such as `$value` for reactive transforms).
+struct PageWithExtra<'a> {
+    runtime: &'a Runtime,
+    extra: (&'a str, &'a Value),
+}
+
+impl Host for PageWithExtra<'_> {
+    fn state(&self, name: &str) -> Value {
+        if name == self.extra.0 {
+            return self.extra.1.clone();
+        }
+        Page(self.runtime).state(name)
+    }
+
+    fn result(&self, name: &str) -> Value {
+        Page(self.runtime).result(name)
+    }
+
+    fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
+        Page(self.runtime).function(name, args)
+    }
+}
+
+/// JSON with every object's keys sorted, so equal args give one cache key.
+fn sorted_keys(json: serde_json::Value) -> serde_json::Value {
+    use serde_json::Value as J;
+    match json {
+        J::Object(fields) => {
+            let mut fields: Vec<_> = fields.into_iter().collect();
+            fields.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            J::Object(fields.into_iter().map(|(k, v)| (k, sorted_keys(v))).collect())
+        }
+        J::Array(items) => J::Array(items.into_iter().map(sorted_keys).collect()),
+        other => other,
     }
 }

@@ -24,7 +24,7 @@ pub enum Value {
     /// What an action prop holds: its steps, run in order on a click.
     Plan(Plan),
     /// A two-way binding of a bindable prop to a `$name` (spec §5.2).
-    Bind(String),
+    Bind(Arc<Binding>),
     /// Not arrived yet: a component prop or list item refers to a statement the stream hasn't
     /// written. Only while streaming; a complete program has none. A host draws a placeholder.
     Pending,
@@ -37,6 +37,11 @@ impl Value {
 
     pub fn is_pending(&self) -> bool {
         matches!(self, Value::Pending)
+    }
+
+    /// A binding to `$target`, written through `transform` when there is one.
+    pub fn bind(target: impl Into<String>, transform: Option<Node>) -> Value {
+        Value::Bind(Arc::new(Binding { target: target.into(), transform }))
     }
 
     /// A list, an object, a component, a plan or a binding: JS's `typeof … === "object"`.
@@ -86,9 +91,17 @@ impl Value {
                 "props": J::Object(el.props.iter().map(|(k, v)| (k.clone(), v.to_json())).collect()),
             }),
             Value::Plan(plan) => serde_json::json!({ "steps": plan.steps.len() }),
-            Value::Bind(target) => serde_json::json!({ "$binding": target }),
+            Value::Bind(b) => serde_json::json!({ "$binding": b.target }),
         }
     }
+}
+
+/// What a bindable prop is bound to: `$target`, or `$target = transform` where the transform
+/// reads what the control wrote as `$value`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Binding {
+    pub target: String,
+    pub transform: Option<Node>,
 }
 
 /// A component instance: its type and named props.

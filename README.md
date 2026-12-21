@@ -145,6 +145,36 @@ impl Tools for MyTools {
 Return a spawned task instead of `Task::ready` for real I/O. If pages load remote images,
 install an HTTP client with `cx.set_http_client`: GPUI's default refuses every request.
 
+The parser and runtime are re-exported as `openui_gpui::lang` (the `openui-gpui-lang` crate), for
+types such as `lang::runtime::Runtime`, `lang::Plan` or `lang::message`; don't add
+`openui-gpui-lang` as a dependency of your own.
+
+### Keep a page with its conversation
+
+A page holds what the person did to it: tabs picked, fields filled, the query results it showed.
+`on_state_change` hands you that as a `KeptState` whenever it changes, and `restore` brings it
+back on a later view, so a reopened conversation shows the page as it was left:
+
+```rust
+let view = cx.new(|cx| {
+    OpenUiView::new(cx)
+        .on_state_change(|kept, _cx| store(kept.to_context()))  // a serde_json::Value
+        .on_error(|problems, _cx| log(problems))                 // parse and tool problems
+});
+
+// Later, on a new view:
+view.update(cx, |view, cx| {
+    if let Some(kept) = KeptState::from_context(&stored) {
+        view.restore(kept, cx);
+    }
+    view.set_source(&reply_text, Reply::Ended, cx);
+});
+```
+
+What was typed into a password `Input` is never part of it. Saved query results show until
+live ones arrive; `view.retry(cx)` fetches failed queries again and `view.refresh(cx)` all of
+them.
+
 ### Your own components
 
 A library of your own is a LibrarySpec JSON. OpenUI's JavaScript tooling writes it from a
@@ -160,7 +190,7 @@ registry.register("Weather", |el, rcx| {
     let city = props.text("city").unwrap_or_default();
     div().child(format!("Weather in {city}")).into_any_element()
 });
-let view = cx.new(|_| OpenUiView::with_library(my_library, registry));
+let view = cx.new(|cx| OpenUiView::with_library(my_library, registry, cx));
 ```
 
 `src/.context/rendering.md` explains how a render function reads props safely mid-stream,
@@ -195,7 +225,7 @@ Working on the crate itself, from a clone:
 
 ```sh
 cargo test                                  # streams every fixture through the renderer (~20 s)
-cargo test --release -- --ignored           # the same, one character at a time (opens one window)
+cargo test --release --test stream_prefixes -- --ignored   # the same, one character at a time
 cargo run -p openui-gpui-lang --release --example bench  # parse + evaluate cost per streamed fixture
 cargo run -p snapshot -- agent-control      # renders a fixture mid-stream to snapshots/out/*.png
 cargo run --example coverage                # prints the Spec coverage table above

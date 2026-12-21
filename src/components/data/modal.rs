@@ -32,7 +32,7 @@ struct ModalState {
 
 fn modal(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let binding = props.binding("open").map(str::to_string);
+    let binding = props.binding("open").cloned();
     let open = match rcx.bound(el, "open") {
         Value::Bool(b) => b,
         Value::Str(s) => s == "true",
@@ -52,7 +52,7 @@ fn modal(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
     let handle = rcx.handle();
     let close = move |_: &mut Window, cx: &mut App| match &binding {
-        Some(name) => handle.write(name, Value::Bool(false), cx),
+        Some(binding) => handle.write_binding(binding, Value::Bool(false), cx),
         None => state.update(cx, |s, cx| {
             s.dismissed = true;
             cx.notify();
@@ -61,18 +61,27 @@ fn modal(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let width = match props.str("size") {
         Some("sm") => 400.,
         Some("lg") => 720.,
-        _ => 540.,
+        _ => 560.,
     };
     let title = props.text("title").unwrap_or_default();
     let children = rcx.children(el, "children");
     let close_button = close.clone();
-    let header = h_flex().w_full().justify_between().gap_3().child(div().text_lg().font_semibold().child(title)).child(
-        Button::new(rcx.id("close"))
-            .ghost()
-            .small()
-            .icon(IconName::Close)
-            .on_click(move |_, window, cx| close_button(window, cx)),
-    );
+    let border = rcx.cx.theme().border;
+    let header = h_flex()
+        .w_full()
+        .justify_between()
+        .gap_3()
+        .pb_3()
+        .border_b_1()
+        .border_color(border)
+        .child(div().text_lg().font_semibold().child(title))
+        .child(
+            Button::new(rcx.id("close"))
+                .ghost()
+                .small()
+                .icon(IconName::Close)
+                .on_click(move |_, window, cx| close_button(window, cx)),
+        );
     let max_height = rcx.window.viewport_size().height - px(96.);
     let body = div()
         .id(rcx.id("body"))
@@ -97,26 +106,26 @@ pub(super) fn overlay(
     let theme = rcx.cx.theme();
     let viewport = rcx.window.viewport_size();
     let on_backdrop = close.clone();
+    let panel_focus = focus.clone();
     let panel = panel
         .id(rcx.id("dialog"))
-        .track_focus(focus)
         .max_w(viewport.width - px(32.))
-        .bg(theme.background)
+        .bg(theme.popover)
         .text_color(theme.foreground)
         .border_1()
         .border_color(theme.border)
         .rounded(theme.radius_lg)
         .shadow_lg()
-        // Clicks inside the dialog stay inside it.
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if event.keystroke.key == "escape" {
-                cx.stop_propagation();
-                close(window, cx);
+        // Clicks inside the dialog stay inside it and keep Escape listening on the overlay.
+        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            cx.stop_propagation();
+            if !panel_focus.contains_focused(window, cx) {
+                window.focus(&panel_focus, cx);
             }
         });
     let backdrop = div()
         .id(rcx.id("backdrop"))
+        .track_focus(focus)
         .occlude()
         .w(viewport.width)
         .h(viewport.height)
@@ -125,6 +134,12 @@ pub(super) fn overlay(
         .justify_center()
         .bg(theme.overlay)
         .on_mouse_down(MouseButton::Left, move |_, window, cx| on_backdrop(window, cx))
+        .on_key_down(move |event: &KeyDownEvent, window, cx| {
+            if event.keystroke.key == "escape" {
+                cx.stop_propagation();
+                close(window, cx);
+            }
+        })
         .child(panel);
     deferred(anchored().position(point(px(0.), px(0.))).child(backdrop)).with_priority(1).into_any_element()
 }

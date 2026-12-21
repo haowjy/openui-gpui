@@ -15,13 +15,16 @@ A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
 - `fixtures/*.oui` are recorded replies; every one is streamed by `tests/stream_prefixes.rs`,
   listed in the demo, and rendered by `cargo run -p snapshot`. `cargo test` draws every 16th
   prefix plus both sides of each line break (~20 s in debug); the one-character sweep is
-  ignored by default (~4 min in debug): run `cargo test --release -- --ignored` after changing
-  how partial input is parsed or drawn.
+  ignored by default (~4 min in debug): run `cargo test --release --test stream_prefixes --
+  --ignored` after changing how partial input is parsed or drawn. A bare `-- --ignored` also runs
+  `tests/drive_form.rs`, which opens a real window: prefix it with `WAYLAND_DISPLAY="" xvfb-run -a`.
 - `examples/minimal.rs` is quoted by the README's "Use it in your app"; change both together.
 - `examples/chat` is the live mode (OpenAI-compatible SSE via `ureq` on a worker thread;
   Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
   server; never print or log the key.
 - Automated checks run headless: `cargo run -p snapshot`, or a harness on `HeadlessAppContext`.
+  A test that clicks aims at laid-out bounds, not guessed coordinates: gpui-component widgets
+  register theirs (`gpui_base::test_support::find_all`, as `tests/interaction.rs` does).
   Don't open windows on the developer's desktop (examples, `tests/drive_form.rs`): they take
   focus from what the person is doing. Run those only on an off-screen display such as Xvfb,
   or when the person asks.

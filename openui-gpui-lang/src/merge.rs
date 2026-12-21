@@ -39,6 +39,11 @@ fn refs(node: &Node, out: &mut HashSet<String>) {
 /// `patch` merged into `existing`: a name in the patch replaces the original, a new one is
 /// appended, `name = null` deletes, and what `root` cannot reach goes (state stays).
 pub fn merge(existing: &str, patch: &str) -> String {
+    merge_with_root(existing, patch, "root")
+}
+
+/// Like [`merge`], but prunes statements unreachable from `root_id` instead of `"root"`.
+pub fn merge_with_root(existing: &str, patch: &str, root_id: &str) -> String {
     let old = parse(existing);
     let new = parse(&strip_fences(patch));
     if old.is_empty() {
@@ -58,9 +63,9 @@ pub fn merge(existing: &str, patch: &str) -> String {
         }
         merged.insert(s.id, (s.raw, s.node));
     }
-    if merged.contains_key("root") {
-        let mut reachable: HashSet<String> = HashSet::from(["root".to_string()]);
-        let mut queue = vec!["root".to_string()];
+    if merged.contains_key(root_id) {
+        let mut reachable: HashSet<String> = HashSet::from([root_id.to_string()]);
+        let mut queue = vec![root_id.to_string()];
         while let Some(id) = queue.pop() {
             let Some((_, node)) = merged.get(&id) else { continue };
             let mut found = HashSet::new();
@@ -74,4 +79,17 @@ pub fn merge(existing: &str, patch: &str) -> String {
         merged.retain(|id, _| reachable.contains(id) || id.starts_with('$'));
     }
     merged.into_values().map(|(raw, _)| raw).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn merging_under_a_custom_root_prunes_what_it_no_longer_reaches() {
+        let existing = "main = Stack([a, b])\na = Text(\"A\")\nb = Text(\"B\")\n$keep = 1";
+        let merged = super::merge_with_root(existing, "main = Stack([a])", "main");
+        assert!(merged.contains("main = Stack([a])"));
+        assert!(merged.contains("a = Text(\"A\")"));
+        assert!(!merged.contains("b = Text(\"B\")"), "b should be pruned: {merged}");
+        assert!(merged.contains("$keep = 1"), "state stays");
+    }
 }

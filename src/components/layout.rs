@@ -17,7 +17,7 @@ use gpui_component::{
     v_flex,
 };
 use openui_gpui_lang::parse::{Parsed, Statement};
-use openui_gpui_lang::{Element, Node};
+use openui_gpui_lang::{Element, Node, Value};
 
 use super::markdown;
 use crate::render::{Flow, Props, Registry, RenderCx};
@@ -51,6 +51,10 @@ pub(crate) fn gap(name: Option<&str>) -> gpui::Pixels {
 /// A flex container from the shared `direction`/`gap`/`align`/`justify`/`wrap` props
 /// (`Stack`, `Card`), and the flow its children are laid out in.
 pub(crate) fn flex(props: Props, default_align: &str) -> (Div, Flow) {
+    flex_sized(props, default_align, true)
+}
+
+fn flex_sized(props: Props, default_align: &str, full_width: bool) -> (Div, Flow) {
     let row = props.str("direction") == Some("row");
     let wrap = props.bool("wrap").unwrap_or(false);
     // OpenUI swaps `between` for `start` in a wrapping row: uneven gutters otherwise.
@@ -60,7 +64,8 @@ pub(crate) fn flex(props: Props, default_align: &str) -> (Div, Flow) {
     };
     let div = div()
         .flex()
-        .w_full()
+        .when(full_width, |d| d.w_full())
+        .when(!full_width, |d| d.min_w_0())
         .map(|d| if row { d.flex_row() } else { d.flex_col() })
         .gap(gap(props.str("gap")))
         .when(wrap, |d| d.flex_wrap())
@@ -88,7 +93,8 @@ pub(crate) fn flex(props: Props, default_align: &str) -> (Div, Flow) {
 }
 
 fn stack(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let (container, flow) = flex(Props::of(el), "stretch");
+    let full_width = rcx.flow() == Flow::Column;
+    let (container, flow) = flex_sized(Props::of(el), "stretch", full_width);
     let children = rcx.with_flow(flow, |rcx| rcx.children(el, "children"));
     container.children(children).into_any_element()
 }
@@ -230,7 +236,7 @@ fn accordion(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let open = state.read(rcx.cx).index(&sections);
     let live = streaming_section(el, &sections, rcx);
     let values: Vec<SharedString> = sections.iter().map(|s| s.value.clone()).collect();
-    let mut accordion = Accordion::new(rcx.id("accordion")).on_toggle_click(move |open, _, cx| {
+    let mut accordion = Accordion::new(rcx.id("accordion")).bordered(false).on_toggle_click(move |open, _, cx| {
         let picked = open.first().and_then(|ix| values.get(*ix)).cloned();
         state.update(cx, |s, cx| {
             *s = picked.map_or(Open::Nothing, Open::Picked);
@@ -285,7 +291,14 @@ fn step(item: &Element, index: usize, last: bool, rcx: &mut RenderCx) -> AnyElem
     let rail =
         v_flex().items_center().child(number).when(!last, |rail| rail.child(div().w(px(1.)).flex_1().bg(theme.border)));
     let title = props.text("title").unwrap_or_default();
-    let details = props.text("details").map(|d| markdown(rcx, "details", d));
+    let details: Option<AnyElement> = match item.props.get("details") {
+        Some(Value::Element(_)) => rcx.child(item, "details"),
+        Some(Value::List(_)) => {
+            let children = rcx.children(item, "details");
+            (!children.is_empty()).then(|| v_flex().w_full().gap_2().children(children).into_any_element())
+        }
+        _ => props.text("details").map(|d| markdown(rcx, "details", d).into_any_element()),
+    };
     h_flex()
         .w_full()
         .items_start()

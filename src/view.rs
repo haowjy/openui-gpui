@@ -4,15 +4,19 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
+use openui_gpui_lang::message::{self, KeptState};
 use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
-use openui_gpui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
+use openui_gpui_lang::{Element, Library, Map, Problem, Stream, Value};
 
 use crate::components::forms::Passwords;
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
+
+type StateChangeCallback = Rc<dyn Fn(&KeptState, &mut App)>;
+type ErrorCallback = Rc<dyn Fn(&[Problem], &mut App)>;
 
 /// Answers the page's `Query` and `Mutation` statements: `tool` is the tool name the model
 /// wrote, `args` its evaluated arguments. Return [`ToolError::NotFound`] for a tool you don't
@@ -33,6 +37,16 @@ pub struct OpenUiView {
     library: Arc<Library>,
     registry: Rc<Registry>,
     tools: Option<Rc<dyn Tools>>,
+    on_state_change: Option<StateChangeCallback>,
+    on_error: Option<ErrorCallback>,
+    /// The kept state last reported to `on_state_change` (or restored).
+    kept_state: Map,
+    /// The reply as received: the program, or a stored message whose content is the program
+    /// (`]]>openui:` marker lines, see `message`).
+    raw: String,
+    /// A stored message's kept state (its `context`) is on the page: restored once per reply.
+    context_restored: bool,
+    /// The program: `raw`, or a stored message's content.
     stream: Stream,
     runtime: Runtime,
     /// What the view draws from, worked out when the runtime changes rather than on every
@@ -44,6 +58,7 @@ pub struct OpenUiView {
     /// reply never reach the new one.
     generation: u64,
     started: Instant,
+    started_at_ms: u64,
     wake: Option<Task<()>>,
 }
 
@@ -108,12 +123,12 @@ fn same_value(a: &Value, b: &Value) -> bool {
 
 impl Drawn {
     fn of(runtime: &Runtime, streaming: bool) -> Drawn {
-        let (tree, problems) = runtime.tree_and_problems();
+        let (tree, problems) = runtime.tree();
         let parsed = runtime.parsed();
         Drawn {
             tree,
             streaming,
-            fetching: parsed.queries.iter().any(|q| runtime.query_status(&q.id).0),
+            fetching: runtime.queries_loading(),
             problems,
             state: runtime.store().snapshot(),
             newest: streaming.then(|| parsed.statements.keys().last().cloned()).flatten(),
@@ -123,22 +138,30 @@ impl Drawn {
 
 impl OpenUiView {
     /// An empty page for OpenUI's standard library.
-    pub fn new(_cx: &mut Context<Self>) -> OpenUiView {
-        OpenUiView::with_library(crate::standard_library(), Registry::standard())
+    pub fn new(cx: &mut Context<Self>) -> OpenUiView {
+        OpenUiView::with_library(crate::standard_library(), Registry::standard(), cx)
     }
 
     /// An empty page for a custom library and the renderers that draw it.
-    pub fn with_library(library: Arc<Library>, registry: Registry) -> OpenUiView {
+    pub fn with_library(library: Arc<Library>, registry: Registry, cx: &mut Context<Self>) -> OpenUiView {
+        // Compiles the common code grammars in the background, before the first code block.
+        crate::components::syntax::warm(cx);
         OpenUiView {
             runtime: Runtime::new(library.clone()),
             library,
             registry: Rc::new(registry),
             tools: None,
+            on_state_change: None,
+            on_error: None,
+            kept_state: Map::new(),
+            raw: String::new(),
+            context_restored: false,
             stream: Stream::new(),
             drawn: Drawn::default(),
             passwords: Passwords::default(),
             generation: 0,
             started: Instant::now(),
+            started_at_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
             wake: None,
         }
     }
@@ -150,6 +173,63 @@ impl OpenUiView {
         self
     }
 
+    /// What to keep with the stored message to bring the page back as the person left it:
+    /// the state they changed (never what they typed into a password input) and the query
+    /// results read. [`message::KeptState::to_context`] writes it as the message's context.
+    pub fn kept(&self) -> KeptState {
+        let mut saved = self.runtime.saved();
+        self.passwords.strip_reads(saved.values_mut(), &self.runtime);
+        KeptState { state: self.changed_state(), saved }
+    }
+
+    /// Brings back what [`kept`](Self::kept) returned. A stored message's context is restored
+    /// on its own when the view reads it; this is for a host that keeps it elsewhere.
+    pub fn restore(&mut self, kept: KeptState, cx: &mut Context<Self>) {
+        let effects = self.runtime.restore(kept);
+        self.carry_out(effects, self.drawn.streaming, true, cx);
+    }
+
+    /// What the person changed, without what they typed into password inputs.
+    fn changed_state(&self) -> Map {
+        self.passwords.strip_state(self.runtime.store().changed(), &self.runtime)
+    }
+
+    /// Called with [`kept`](Self::kept) when the person changes state or a query result comes,
+    /// not for declared defaults or a restore.
+    pub fn on_state_change(mut self, f: impl Fn(&KeptState, &mut App) + 'static) -> OpenUiView {
+        self.on_state_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Called whenever the page's problems change (deduplicated; called with `&[]` when cleared).
+    pub fn on_error(mut self, f: impl Fn(&[Problem], &mut App) + 'static) -> OpenUiView {
+        self.on_error = Some(Rc::new(f));
+        self
+    }
+
+    /// Retries only failed queries, leaving succeeded queries untouched.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let effects = self.runtime.retry_failed();
+        self.apply(effects, cx);
+    }
+
+    /// Refetches all queries on the page.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let effects = self.runtime.refresh();
+        self.apply(effects, cx);
+    }
+
+    /// True if any `Query` is currently fetching or waiting on an upstream query.
+    pub fn is_query_loading(&self) -> bool {
+        self.runtime.queries_loading()
+    }
+
+    pub(crate) fn hydrate_default(&mut self, form: Option<&str>, component: &str, name: &str, value: Value) {
+        if self.runtime.hydrate_default(form, component, name, value) {
+            self.drawn.state = self.runtime.store().snapshot();
+        }
+    }
+
     /// The renderers, to add or override components.
     pub fn registry_mut(&mut self) -> &mut Registry {
         Rc::make_mut(&mut self.registry)
@@ -157,24 +237,19 @@ impl OpenUiView {
 
     /// The next piece of the reply.
     pub fn push_chunk(&mut self, chunk: &str, cx: &mut Context<Self>) {
-        let parsed = self.stream.push(chunk, false, &self.library);
-        self.load(parsed, Reply::Streaming, cx);
+        self.raw.push_str(chunk);
+        self.load_text(Reply::Streaming, cx);
     }
 
     /// The reply ended: the page is complete and its queries run.
     pub fn finish(&mut self, cx: &mut Context<Self>) {
-        let parsed = self.stream.push("", true, &self.library);
-        self.load(parsed, Reply::Ended, cx);
+        self.load_text(Reply::Ended, cx);
     }
 
     /// The reply was cut short (cancelled, or the connection dropped): the page stops streaming
     /// and stays as far as it got. Its queries never run: the reply didn't finish writing them.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        // The last streaming parse, not a complete one: a complete parse drops what still
-        // waits on text that will never come (a `Form` before its buttons, and what the person
-        // typed in it). Its pending values draw as nothing once the view isn't streaming.
-        let parsed = self.stream.push("", false, &self.library);
-        self.load(parsed, Reply::Stopped, cx);
+        self.load_text(Reply::Stopped, cx);
     }
 
     /// The whole reply so far, e.g. from a host that keeps the text itself, and where it stands
@@ -182,14 +257,45 @@ impl OpenUiView {
     /// [`stop`](Self::stop)). Text that extends the previous text parses incrementally; anything
     /// else starts over.
     pub fn set_source(&mut self, text: &str, reply: Reply, cx: &mut Context<Self>) {
-        let parsed = self.stream.set(text, reply == Reply::Ended, &self.library);
-        self.load(parsed, reply, cx);
+        if !text.starts_with(self.raw.as_str()) {
+            self.context_restored = false;
+        }
+        self.raw.clear();
+        self.raw.push_str(text);
+        self.load_text(reply, cx);
+    }
+
+    /// Parses the program in `raw` for where the reply stands. A stopped reply keeps the last
+    /// streaming parse, not a complete one: a complete parse drops what still waits on text that
+    /// will never come (a `Form` before its buttons, and what the person typed in it). Its
+    /// pending values draw as nothing once the view isn't streaming.
+    fn load_text(&mut self, reply: Reply, cx: &mut Context<Self>) {
+        let complete = reply == Reply::Ended;
+        let mut kept = None;
+        let parsed = if self.raw.contains(message::PREFIX) {
+            let msg = message::read(&self.raw, reply == Reply::Streaming);
+            if !self.context_restored {
+                kept = msg.context.as_ref().and_then(KeptState::from_context);
+            }
+            self.stream.set(&msg.content, complete, &self.library)
+        } else {
+            self.stream.set(&self.raw, complete, &self.library)
+        };
+        let restored = kept.is_some();
+        let effects = self.runtime.set_program_with_kept(parsed, reply, kept);
+        if restored {
+            self.context_restored = true;
+        }
+        self.carry_out(effects, reply == Reply::Streaming, restored, cx);
     }
 
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.stream = Stream::new();
         self.runtime = Runtime::new(self.library.clone());
+        self.kept_state = Map::new();
+        self.raw.clear();
+        self.context_restored = false;
         self.drawn = Drawn::default();
         self.passwords = Passwords::default();
         self.generation += 1;
@@ -199,7 +305,7 @@ impl OpenUiView {
 
     /// The reply text received so far.
     pub fn source(&self) -> &str {
-        self.stream.text()
+        &self.raw
     }
 
     /// Chunks are arriving and neither [`finish`](Self::finish) nor [`stop`](Self::stop) has
@@ -221,31 +327,28 @@ impl OpenUiView {
         &mut self.runtime
     }
 
-    fn load(&mut self, parsed: Parsed, reply: Reply, cx: &mut Context<Self>) {
-        let effects = self.runtime.set_program(parsed, reply);
-        self.carry_out(effects, reply == Reply::Streaming, cx);
-    }
-
+    /// Epoch milliseconds for saved reads, advanced on a monotonic clock so wall-clock
+    /// corrections cannot move an active query's refresh deadline.
     fn now_ms(&self) -> u64 {
-        self.started.elapsed().as_millis() as u64
+        self.started_at_ms + self.started.elapsed().as_millis() as u64
     }
 
     /// Carries out what the runtime asked for.
     pub(crate) fn apply(&mut self, effects: Vec<Effect>, cx: &mut Context<Self>) {
-        self.carry_out(effects, self.drawn.streaming, cx);
+        self.carry_out(effects, self.drawn.streaming, false, cx);
     }
 
     /// Carries out effects, `streaming` saying where the reply stands. A redraw that leaves
     /// what is drawn as it was notifies nothing, so GPUI lays out and paints nothing.
-    fn carry_out(&mut self, effects: Vec<Effect>, streaming: bool, cx: &mut Context<Self>) {
+    fn carry_out(&mut self, effects: Vec<Effect>, streaming: bool, restored: bool, cx: &mut Context<Self>) {
         let mut redraw = streaming != self.drawn.streaming;
         for effect in effects {
             match effect {
                 Effect::Redraw => redraw = true,
                 Effect::Event(event) => cx.emit(self.passwords.strip(event, &self.runtime)),
                 // A refresh or `@Run` starts a fetch without a redraw: loading may have changed.
-                Effect::Fetch { id, tool, args, .. } => {
-                    self.fetch(id, &tool, &args, cx);
+                Effect::Fetch { id, tool, args, mutation, .. } => {
+                    self.fetch(id, &tool, &args, mutation, cx);
                     redraw = true;
                 }
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
@@ -260,16 +363,39 @@ impl OpenUiView {
                 drawn.tree = self.drawn.tree.clone();
             }
             if drawn != self.drawn {
+                let problems_changed = drawn.problems != self.drawn.problems;
                 if let Some(tree) = &drawn.tree {
                     self.passwords.collect(tree);
                 }
                 self.drawn = drawn;
+                if problems_changed && let Some(cb) = self.on_error.clone() {
+                    cb(&self.drawn.problems, cx);
+                }
                 cx.notify();
             }
+            self.passwords.protect_reads(&mut self.runtime);
+        }
+        if restored {
+            self.kept_state = self.changed_state();
+        } else {
+            self.report_kept(false, cx);
         }
     }
 
-    fn fetch(&mut self, id: u64, tool: &str, args: &Value, cx: &mut Context<Self>) {
+    /// Tells the host what to keep when the changed state differs from what it last heard, or
+    /// `read` (a query result came).
+    fn report_kept(&mut self, read: bool, cx: &mut Context<Self>) {
+        let state = self.changed_state();
+        if state == self.kept_state && !read {
+            return;
+        }
+        self.kept_state = state;
+        if let Some(cb) = self.on_state_change.clone() {
+            cb(&self.kept(), cx);
+        }
+    }
+
+    fn fetch(&mut self, id: u64, tool: &str, args: &Value, mutation: bool, cx: &mut Context<Self>) {
         let answer = match &self.tools {
             Some(tools) => tools.call(tool, args, cx),
             None => Task::ready(Err(ToolError::NotFound { tools: Vec::new() })),
@@ -281,8 +407,14 @@ impl OpenUiView {
                 // Fetch ids restart with each runtime: an answer for an earlier reply must not
                 // land on a query of this one.
                 if view.generation == generation {
+                    let read = !mutation && result.is_ok();
                     let effects = view.runtime.deliver(id, result, view.now_ms());
+                    // An answer for args that have since changed brings nothing.
+                    let read = read && !effects.is_empty();
                     view.apply(effects, cx);
+                    if read {
+                        view.report_kept(true, cx);
+                    }
                 }
             })
             .ok();

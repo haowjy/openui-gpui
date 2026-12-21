@@ -14,15 +14,16 @@
 //! `FormControl`.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
 use openui_gpui_lang::rules::{self, Rule};
 use openui_gpui_lang::runtime::Runtime;
-use openui_gpui_lang::{Element, Map, Plan, Step, Value, js};
+use openui_gpui_lang::{Binding, Element, Map, Plan, Step, Value, js};
 
 use crate::render::{FormScope, Props, Registry, RenderCx, RuntimeHandle, placeholder};
 
@@ -30,7 +31,11 @@ mod choice;
 mod range;
 mod text;
 
+pub(crate) use choice::{Choice, ChoiceList};
 pub(crate) use text::Passwords;
+
+/// How a picked date reads (`Jan 5, 2025`), as OpenUI's React date picker shows it.
+pub(crate) const DATE_DISPLAY: &str = "%b %-d, %Y";
 
 pub(crate) fn register(registry: &mut Registry) {
     registry.register("Form", form).register("FormControl", form_control).register("Label", label);
@@ -39,23 +44,10 @@ pub(crate) fn register(registry: &mut Registry) {
     range::register(registry);
 }
 
-/// The controls that report a value under their `name`.
-const CONTROLS: &[&str] = &[
-    "Input",
-    "TextArea",
-    "Select",
-    "DatePicker",
-    "Slider",
-    "CheckBoxGroup",
-    "RadioGroup",
-    "SwitchGroup",
-    "Chips",
-    "OptionCards",
-];
-
-/// A form's validation errors. `shown` are the errors its fields display; `invalid` is what a
-/// full check of the current values finds, refreshed while the form renders, which a submit
-/// copies into `shown`.
+/// A form's validation errors. `shown` are the errors its fields display; `invalid` is what the
+/// controls drawn this frame found wrong with their current values, which a submit copies into
+/// `shown`. A control hidden in a closed tab or accordion isn't drawn, so it never blocks a
+/// submit, as in OpenUI's React renderer.
 #[derive(Default)]
 pub(crate) struct FormValidation {
     shown: HashMap<SharedString, SharedString>,
@@ -95,44 +87,18 @@ pub(crate) fn check_form(validation: &Entity<FormValidation>, cx: &mut App) -> b
     })
 }
 
-fn form(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let props = Props::of(el);
-    let name: SharedString = props.text("name").unwrap_or_default();
-    let validation = rcx.use_state(|_, _| FormValidation::default());
-    if !rcx.streaming() {
-        // Buttons are disabled while the reply streams, so only a finished form submits.
-        let invalid = invalid_fields(el, rcx.runtime(), &name);
-        validation.update(rcx.cx, |v, _| v.invalid = invalid);
-    }
-    let scope = FormScope { name, validation };
-    let (fields, buttons) = rcx.with_form(scope, |rcx| (rcx.children(el, "fields"), rcx.child(el, "buttons")));
-    v_flex().w_full().gap_4().children(fields).children(buttons).into_any_element()
+/// The form a `Form` element scopes: its name, `None` (page level) when empty.
+pub(crate) fn form_name(form: &Element) -> Option<SharedString> {
+    Props::of(form).text("name").filter(|s| !s.is_empty())
 }
 
-/// Every control in form `form` whose current value breaks its rules, with the error.
-fn invalid_fields(form: &Element, runtime: &Runtime, name: &str) -> HashMap<SharedString, SharedString> {
-    let mut out = HashMap::new();
-    let mut stack: Vec<&Value> = form.props.values().collect();
-    while let Some(value) = stack.pop() {
-        match value {
-            Value::List(items) => stack.extend(items),
-            // Forms don't nest; a nested one checks its own fields.
-            Value::Element(el) if el.name == "Form" => {}
-            Value::Element(el) => {
-                if CONTROLS.contains(&el.name.as_str())
-                    && let Some(field) = Props::of(el).text("name")
-                {
-                    let rules = rules_of(el);
-                    if let Some(error) = rules::check(&current_value(el, runtime, Some(name)), &rules) {
-                        out.insert(field, error.into());
-                    }
-                }
-                stack.extend(el.props.values());
-            }
-            _ => {}
-        }
-    }
-    out
+fn form(el: &Element, rcx: &mut RenderCx) -> AnyElement {
+    let validation = rcx.use_state(|_, _| FormValidation::default());
+    // Every control this render draws records its own error (`Field::validate`).
+    validation.update(rcx.cx, |v, _| v.invalid.clear());
+    let scope = FormScope { name: form_name(el), validation };
+    let (fields, buttons) = rcx.with_form(scope, |rcx| (rcx.children(el, "fields"), rcx.child(el, "buttons")));
+    v_flex().w_full().gap_4().children(fields).children(buttons).into_any_element()
 }
 
 fn rules_of(el: &Element) -> Vec<Rule> {
@@ -144,7 +110,7 @@ fn rules_of(el: &Element) -> Vec<Rule> {
 fn current_value(el: &Element, runtime: &Runtime, form: Option<&str>) -> Value {
     let props = Props::of(el);
     let stored = match props.binding("value") {
-        Some(var) => runtime.store().get(var).cloned().unwrap_or(Value::Null),
+        Some(b) => runtime.store().get(&b.target).cloned().unwrap_or(Value::Null),
         None => props.text("name").map_or(Value::Null, |name| runtime.field(form, &name)),
     };
     let written = || props.get("value").filter(|v| !matches!(v, Value::Bind(_))).cloned();
@@ -204,7 +170,7 @@ struct Field {
     component: &'static str,
     name: SharedString,
     form: Option<SharedString>,
-    binding: Option<SharedString>,
+    binding: Option<Arc<Binding>>,
     rules: Vec<Rule>,
     handle: RuntimeHandle,
     validation: Option<Entity<FormValidation>>,
@@ -212,24 +178,46 @@ struct Field {
 
 impl Field {
     /// `None` until the control's `name` has streamed in.
-    fn of(el: &Element, component: &'static str, rcx: &RenderCx) -> Option<Field> {
+    fn of(el: &Element, component: &'static str, rcx: &mut RenderCx) -> Option<Field> {
         let props = Props::of(el);
         Some(Field {
             component,
             name: props.text("name")?,
             form: rcx.form().map(SharedString::from),
-            binding: props.binding("value").map(SharedString::from),
+            binding: Props::of(el).binding("value").cloned(),
             rules: rules_of(el),
             handle: rcx.handle(),
             validation: rcx.form_validation().cloned(),
         })
     }
 
-    /// Stores `value`: in the `$binding`, else in the form field.
+    /// Records whether `value`, what the control holds in the shape its rules check, passes,
+    /// for a submit to show. Called by every control as it draws.
+    fn validate(&self, value: &Value, rcx: &mut RenderCx) {
+        let Some(validation) = &self.validation else { return };
+        if let Some(error) = rules::check(value, &self.rules) {
+            validation.update(rcx.cx, |v, _| {
+                v.invalid.insert(self.name.clone(), error.into());
+            });
+        }
+    }
+
+    /// Stores `value`: through the `$binding` (supporting `$var = expr($value)` transforms), else
+    /// in the form field.
     fn set(&self, value: Value, cx: &mut App) {
         match &self.binding {
-            Some(var) => self.handle.write(var, value, cx),
+            Some(binding) => self.handle.write_binding(binding, value, cx),
             None => self.handle.set_field(self.form.as_deref(), self.component, &self.name, value, cx),
+        }
+    }
+
+    /// Hydrates an untouched default value into the runtime once streaming finishes.
+    fn hydrate(&self, value: Value, rcx: &mut RenderCx) {
+        if rcx.streaming() || self.binding.is_some() || value.is_null() {
+            return;
+        }
+        if rcx.runtime().field(self.form.as_deref(), &self.name).is_null() {
+            self.handle.hydrate_default(self.form.as_deref(), self.component, &self.name, value, rcx.cx);
         }
     }
 
@@ -272,9 +260,18 @@ fn form_control(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = input.and_then(|i| Props::of(i).text("name"));
     let required = input.is_some_and(|i| rules_of(i).iter().any(|r| r.kind == "required"));
     let error = field.zip(rcx.form_validation()).and_then(|(f, v)| v.read(rcx.cx).error(&f));
-    let label = props.text("label").map(|text| label_text(text, required, rcx.cx));
-    let control = rcx.child(el, "input").unwrap_or_else(|| {
+    let (control, target) = rcx.with_label_target(|rcx| rcx.child(el, "input"));
+    let control = control.unwrap_or_else(|| {
         if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() }
+    });
+    let label = props.text("label").map(|text| {
+        let label = label_text(text, required, rcx.cx);
+        match target {
+            Some(focus) => {
+                label.id(rcx.id("label")).on_click(move |_, window, cx| focus(window, cx)).into_any_element()
+            }
+            None => label.into_any_element(),
+        }
     });
     let theme = rcx.cx.theme();
     let note = match (error, props.text("hint")) {
@@ -313,4 +310,54 @@ fn label_text(text: SharedString, required: bool, cx: &App) -> gpui::Div {
 /// A number prop as it appears in a value (`3` rather than `3.0`).
 fn num_text(n: f64) -> String {
     js::number_to_string(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use gpui::{AppContext as _, TestAppContext};
+
+    use super::*;
+    use crate::{OpenUiView, Reply};
+
+    #[gpui::test]
+    fn default_values_hydrate_into_form_state_pristinely(cx: &mut TestAppContext) {
+        cx.update(gpui_component::init);
+        let state_changes = Rc::new(RefCell::new(0usize));
+        let sc = state_changes.clone();
+
+        let src = r#"root = Form("prefs", Buttons([Button("Save")]), [
+  FormControl("Plan", RadioGroup("plan", [RadioItem("Basic", "", "basic"), RadioItem("Pro", "", "pro")], "pro")),
+  FormControl("Tags", Chips("tags", "multiple", [ChipItem("rust", "Rust"), ChipItem("ui", "UI")], null, ["rust"])),
+  FormControl("Alerts", SwitchGroup("alerts", [SwitchItem("Email", "", "email", true), SwitchItem("SMS", "", "sms", false)])),
+  FormControl("Volume", Slider("vol", "continuous", 0, 100, 10, [40], "Volume")),
+  FormControl("City", Input("city", "City", "text", null, "Lisbon"))
+])"#;
+
+        let window = cx.add_window(|_, cx| {
+            let mut v = OpenUiView::new(cx).on_state_change(move |_, _| *sc.borrow_mut() += 1);
+            v.set_source(src, Reply::Ended, cx);
+            v
+        });
+        cx.update_window(window.into(), |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        // Untouched defaults must not falsely trigger on_state_change.
+        assert_eq!(*state_changes.borrow(), 0);
+
+        // Verify hydrated fields are present in runtime state.
+        let root = window.read_with(cx, |v, _| v.runtime().store().snapshot()).unwrap();
+        let Value::Map(prefs) = root.get("prefs").expect("prefs form hydrated") else { panic!("expected prefs map") };
+        assert!(prefs.contains_key("plan"), "RadioGroup default should hydrate");
+        assert!(prefs.contains_key("tags"), "Chips default should hydrate");
+        assert!(prefs.contains_key("alerts"), "SwitchGroup default should hydrate");
+        assert!(prefs.contains_key("vol"), "Slider default should hydrate");
+        assert!(prefs.contains_key("city"), "Input default should hydrate");
+    }
 }
