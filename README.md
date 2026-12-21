@@ -6,7 +6,7 @@ Render [OpenUI Lang](https://github.com/thesysdev/openui) natively in
 **[Live web demo](https://haowjy.github.io/openui-gpui/)**: recorded OpenUI Lang replies streamed
 into this same renderer, compiled to WebAssembly and drawn with WebGL2.
 
-[![The web demo mid-reply: the question as a chat bubble, the on-call dashboard it asked for building below it, and the OpenUI Lang source streaming in a panel beside it with characters, chars/s and frame time](https://raw.githubusercontent.com/haowjy/openui-gpui/main/docs/web-demo.png)](https://haowjy.github.io/openui-gpui/)
+[![The web demo mid-reply: a Q3 sales review building in the browser, with a weekly revenue line chart and stacked monthly orders drawn and a third chart still loading, beside the OpenUI Lang source streaming in with characters, chars/s and frame time](https://raw.githubusercontent.com/haowjy/openui-gpui/main/docs/web-demo.png)](https://haowjy.github.io/openui-gpui/)
 
 ![A model's OpenUI Lang reply streaming in on the left while the native GPUI page builds on the right: KPI cards, tabs, a table and a stacked bar chart, with the parse time and element count rising in the status bar](https://raw.githubusercontent.com/haowjy/openui-gpui/main/docs/demo.gif)
 
