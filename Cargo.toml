@@ -12,7 +12,6 @@ include = ["src/**", "assets/**", "fixtures/**", "examples/**", "tests/**", "/RE
 
 [dependencies]
 openui-gpui-lang = { path = "openui-gpui-lang", version = "0.2.0" }
-openui-gpui-charts = { path = "openui-gpui-charts", version = "0.2.0" }
 # gpui-component 0.13 is built on the `gpui-pre` fork of GPUI, not crates.io `gpui` 0.2.
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui-component = { version = "=0.13.0", features = ["syntect"] }
@@ -38,4 +37,4 @@ futures = "0.3"
 anyhow = "1"
 
 [workspace]
-members = ["snapshot", "openui-gpui-lang", "openui-gpui-charts"]
+members = ["snapshot", "openui-gpui-lang"]

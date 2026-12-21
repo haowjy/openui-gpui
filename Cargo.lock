@@ -4781,20 +4781,11 @@ dependencies = [
  "gpui-pre-http-client",
  "gpui-pre-platform",
  "jiff 1.1.0",
- "openui-gpui-charts",
  "openui-gpui-lang",
  "serde_json",
  "syntect",
  "two-face",
  "ureq",
-]
-
-[[package]]
-name = "openui-gpui-charts"
-version = "0.2.0"
-dependencies = [
- "gpui-component",
- "gpui-pre",
 ]
 
 [[package]]

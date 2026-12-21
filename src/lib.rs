@@ -21,6 +21,7 @@
 //! - [`RenderCx`]: what a render function gets (props, children, widget state, actions).
 //! - [`Tools`]: how `Query`/`Mutation` statements reach the host's data.
 
+mod charts;
 mod components;
 mod render;
 pub mod theme;
@@ -29,7 +30,6 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
-pub use openui_gpui_charts as charts;
 pub use openui_gpui_lang::runtime::{Event as ActionEvent, LibFn, Reply, SavedRead, ToolError};
 pub use openui_gpui_lang::{
     CallBuilder, ComponentBuilder, ComponentGroup, Element, Library, LibraryBuilder, Map, Problem, PromptOptions,
