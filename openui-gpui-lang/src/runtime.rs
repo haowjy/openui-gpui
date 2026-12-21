@@ -65,7 +65,9 @@ pub struct SavedRead {
     /// On the clock the host passes to [`Runtime::deliver`]. It is stored with the page, so
     /// use one that means the same later (`OpenUiView` passes Unix milliseconds).
     pub at_ms: u64,
-    pub value: Value,
+    /// Shared with the runtime's cache, so keeping the page (on every state change) copies no
+    /// result.
+    pub value: Arc<Value>,
 }
 
 /// The state store (spec §5.1): a flat map; a value still at its declared default may be
@@ -151,7 +153,7 @@ struct QueryState {
 #[derive(Clone, Debug)]
 struct Entry {
     args: Value,
-    data: Option<Value>,
+    data: Option<Arc<Value>>,
     /// When `data` came.
     at_ms: u64,
     in_flight: Option<u64>,
@@ -235,7 +237,7 @@ impl Runtime {
         let mut out = self.saved.clone();
         for id in self.queries.keys() {
             if let Some(e) = self.shown(id) {
-                let value = e.data.clone().unwrap_or(Value::Null);
+                let value = e.data.clone().unwrap_or_else(|| Arc::new(Value::Null));
                 out.insert(id.clone(), SavedRead { args: e.args.clone(), at_ms: e.at_ms, value });
             }
         }
@@ -385,7 +387,7 @@ impl Runtime {
         }
         match result {
             Ok(v) => {
-                entry.data = Some(v);
+                entry.data = Some(Arc::new(v));
                 entry.at_ms = now_ms;
                 for q in self.queries.values_mut().filter(|q| q.key.as_deref() == Some(key.as_str())) {
                     q.prev_key = None;
@@ -720,11 +722,11 @@ impl Runtime {
     fn query_value(&self, name: &str) -> Option<Value> {
         self.queries.get(name)?;
         if let Some(e) = self.shown(name) {
-            return e.data.clone();
+            return e.data.as_deref().cloned();
         }
         // Saved earlier, whatever it asked then: shown until a live answer comes.
         if let Some(saved) = self.saved.get(name) {
-            return Some(saved.value.clone());
+            return Some((*saved.value).clone());
         }
         let q = self.parsed.queries.iter().find(|q| q.id == name)?;
         let host = Page(self);

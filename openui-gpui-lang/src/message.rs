@@ -74,7 +74,7 @@ impl KeptState {
             .map(|(id, read)| {
                 let field = |k: &str| read.get(k).map_or(Value::Null, Value::from_json);
                 let at_ms = read.get("atMs").and_then(serde_json::Value::as_u64).unwrap_or(0);
-                (id.clone(), SavedRead { args: field("args"), at_ms, value: field("value") })
+                (id.clone(), SavedRead { args: field("args"), at_ms, value: field("value").into() })
             })
             .collect();
         Some(KeptState { state, saved })
@@ -259,7 +259,7 @@ mod tests {
     fn kept_state_round_trips_through_the_context() {
         let mut kept = KeptState::default();
         kept.state.insert("$tab".into(), Value::Str("b".into()));
-        kept.saved.insert("q".into(), SavedRead { args: Value::Null, at_ms: 7, value: Value::Num(1.0) });
+        kept.saved.insert("q".into(), SavedRead { args: Value::Null, at_ms: 7, value: Value::Num(1.0).into() });
         let text = write("root = Stack([])", Some(&kept.to_context()), &IndexMap::new(), true);
         let context = read(&text, false).context.unwrap();
         assert_eq!(KeptState::from_context(&context), Some(kept));

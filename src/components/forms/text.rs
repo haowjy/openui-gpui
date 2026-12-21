@@ -1,6 +1,7 @@
 //! `Input` and `TextArea`: gpui-component text inputs whose text lives in the runtime.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement as _, SharedString, Styled as _,
@@ -334,12 +335,20 @@ impl Passwords {
             return;
         }
         let values = self.typed(runtime);
+        if values.is_empty() {
+            return;
+        }
+        let strip = |v: &mut Value| {
+            if values.contains(v) {
+                *v = Value::Null;
+            }
+            scrub(v, &values);
+        };
         for read in reads {
-            for v in [&mut read.args, &mut read.value] {
-                if values.contains(v) {
-                    *v = Value::Null;
-                }
-                scrub(v, &values);
+            strip(&mut read.args);
+            // The value is shared with the runtime's cache: copied only when it holds a password.
+            if holds(&read.value, &values) {
+                strip(Arc::make_mut(&mut read.value));
             }
         }
     }
@@ -372,6 +381,16 @@ impl Passwords {
         state.retain(|_, v| !values.contains(v));
         state.values_mut().for_each(|v| scrub(v, values));
     }
+}
+
+/// Whether `value` is, or holds anywhere inside it, one of `secrets`.
+fn holds(value: &Value, secrets: &[Value]) -> bool {
+    secrets.contains(value)
+        || match value {
+            Value::List(items) => items.iter().any(|v| holds(v, secrets)),
+            Value::Map(m) => m.values().any(|v| holds(v, secrets)),
+            _ => false,
+        }
 }
 
 /// `value` without the entries and items equal to one of `secrets`.

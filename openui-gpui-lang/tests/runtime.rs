@@ -74,8 +74,10 @@ fn fetches(fx: &[Effect]) -> Vec<(u64, Value)> {
 fn saved_values_show_until_live_ones_come() {
     let lib = Arc::new(library());
     let mut rt = Runtime::new(lib.clone());
-    let saved =
-        [("runs".to_string(), SavedRead { args: Value::Null, at_ms: 1, value: rows(&["failed", "failed", "done"]) })];
+    let saved = [(
+        "runs".to_string(),
+        SavedRead { args: Value::Null, at_ms: 1, value: rows(&["failed", "failed", "done"]).into() },
+    )];
     rt.restore(KeptState { state: Map::new(), saved: saved.into_iter().collect() });
     let fx = rt.set_program(parse(PROGRAM, &lib), Reply::Ended);
     assert_eq!(stat(&rt), Value::Num(2.0), "saved values before the fetch");
@@ -83,7 +85,7 @@ fn saved_values_show_until_live_ones_come() {
     assert_eq!(rt.read_at("runs"), Some(1), "as of the saved read");
     rt.deliver(id, Ok(rows(&["failed"])), 1000);
     assert_eq!(stat(&rt), Value::Num(1.0), "live values once they come");
-    assert_eq!(rt.saved()["runs"].value, rows(&["failed"]));
+    assert_eq!(*rt.saved()["runs"].value, rows(&["failed"]));
     assert_eq!(rt.saved()["runs"].at_ms, 1000);
     // Refresh asks again even with nothing changed; a failure then shows, and retries.
     let again = fetches(&rt.refresh());

@@ -131,7 +131,7 @@ q2 = Query("flaky_tool", {}, {v: 0})"#;
 
     // restore() updates state and saved reads without firing on_state_change.
     let reported = state_updates.borrow().len();
-    let saved = [("q1".to_string(), SavedRead { args: Value::Null, at_ms: 42, value: Value::Num(1.0) })];
+    let saved = [("q1".to_string(), SavedRead { args: Value::Null, at_ms: 42, value: Value::Num(1.0).into() })];
     let restored = KeptState { state: state(json!({ "$tab": "restored" })), saved: saved.into_iter().collect() };
     cx.update(|cx| view.update(cx, |v, cx| v.restore(restored, cx)));
     assert_eq!(state_updates.borrow().len(), reported);
@@ -260,7 +260,7 @@ fn kept_reads_leave_out_a_password_the_query_was_given(cx: &mut TestAppContext) 
     cx.run_until_parked();
     let kept = cx.update(|cx| view.read(cx).kept());
     assert_eq!(kept.saved["login"].args, Value::from_json(&json!({ "user": "bob" })));
-    assert_eq!(kept.saved["login"].value, Value::from_json(&json!({ "user": "bob" })));
+    assert_eq!(*kept.saved["login"].value, Value::from_json(&json!({ "user": "bob" })));
     assert!(!updates.borrow().is_empty());
     assert!(updates.borrow().iter().all(|k| !format!("{k:?}").contains("hunter2")));
 }
@@ -276,7 +276,7 @@ fn restoring_state_on_an_ended_page_asks_its_queries_again(cx: &mut TestAppConte
     cx.update(|cx| view.update(cx, |v, cx| v.restore(kept, cx)));
     cx.run_until_parked();
     let read = cx.update(|cx| view.read(cx).kept().saved["q"].clone());
-    assert_eq!(read.value, Value::from_json(&json!({ "f": "restored" })));
+    assert_eq!(*read.value, Value::from_json(&json!({ "f": "restored" })));
     // Stored with the page, so on a clock a later session can read: Unix milliseconds.
     assert!(read.at_ms > 1_600_000_000_000);
 }
