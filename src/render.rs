@@ -182,7 +182,13 @@ pub struct RenderCx<'a> {
     form: Option<FormScope>,
     flow: Flow,
     used: HashSet<ElementKey>,
+    /// Set by a control as it draws: what a click on its `FormControl`'s label does.
+    label_target: Option<LabelTarget>,
 }
+
+/// What a click on a field's label does to its control: focus it, as HTML's `<label for>` does
+/// in OpenUI's React renderer.
+pub(crate) type LabelTarget = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The form being rendered: its name (`None` for an unnamed one, whose fields are page level),
 /// and the validation errors its fields show.
@@ -224,6 +230,7 @@ impl<'a> RenderCx<'a> {
             form: None,
             flow: Flow::Column,
             used: HashSet::new(),
+            label_target: None,
         }
     }
 
@@ -288,6 +295,19 @@ impl<'a> RenderCx<'a> {
         let out = f(self);
         self.form = prev;
         out
+    }
+
+    /// Names what a click on the enclosing `FormControl`'s label does to this control.
+    pub(crate) fn set_label_target(&mut self, target: LabelTarget) {
+        self.label_target = Some(target);
+    }
+
+    /// Runs `f` (drawing a field's control) and returns, with its result, the label target the
+    /// control named.
+    pub(crate) fn with_label_target<R>(&mut self, f: impl FnOnce(&mut RenderCx<'a>) -> R) -> (R, Option<LabelTarget>) {
+        let prev = self.label_target.take();
+        let out = f(self);
+        (out, std::mem::replace(&mut self.label_target, prev))
     }
 
     /// How the enclosing container lays out the element being rendered.

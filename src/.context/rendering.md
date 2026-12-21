@@ -128,7 +128,9 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   its own error as it draws (`Field::validate`, with the value in the shape its rules check:
   a single `Slider` as a number, a half-picked `DatePicker` range as null), so a control in a
   closed tab never blocks a submit. `rcx.form()` is `None` for page level and for an unnamed
-  `Form`.
+  `Form`. A click on a `FormControl`'s label focuses its control, as React's
+  `<label for>` does: a control that can take focus names how with `rcx.set_label_target` as it
+  draws (`forms/text.rs` does for `Input` and `TextArea`).
 - **Passwords never reach the assistant.** Before the view emits a `continue_conversation` or
   `open_url` event, `forms::Passwords` takes what was typed into every `Input(type: "password")`
   the page has drawn since its last reset out of `form_state` (its form field, or its

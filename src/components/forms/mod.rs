@@ -17,8 +17,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use gpui::{
-    AnyElement, App, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Entity, InteractiveElement as _, IntoElement as _, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
 use openui_gpui_lang::rules::{self, Rule};
@@ -259,9 +259,18 @@ fn form_control(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = input.and_then(|i| Props::of(i).text("name"));
     let required = input.is_some_and(|i| rules_of(i).iter().any(|r| r.kind == "required"));
     let error = field.zip(rcx.form_validation()).and_then(|(f, v)| v.read(rcx.cx).error(&f));
-    let label = props.text("label").map(|text| label_text(text, required, rcx.cx));
-    let control = rcx.child(el, "input").unwrap_or_else(|| {
+    let (control, target) = rcx.with_label_target(|rcx| rcx.child(el, "input"));
+    let control = control.unwrap_or_else(|| {
         if rcx.loading() { placeholder().into_any_element() } else { gpui::Empty.into_any_element() }
+    });
+    let label = props.text("label").map(|text| {
+        let label = label_text(text, required, rcx.cx);
+        match target {
+            Some(focus) => {
+                label.id(rcx.id("label")).on_click(move |_, window, cx| focus(window, cx)).into_any_element()
+            }
+            None => label.into_any_element(),
+        }
     });
     let theme = rcx.cx.theme();
     let note = match (error, props.text("hint")) {

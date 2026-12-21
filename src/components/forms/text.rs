@@ -1,5 +1,7 @@
 //! `Input` and `TextArea`: gpui-component text inputs whose text lives in the runtime.
 
+use std::rc::Rc;
+
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement as _, SharedString, Styled as _,
     Subscription, Window, prelude::FluentBuilder as _,
@@ -26,6 +28,7 @@ trait Widget: EventEmitter<InputEvent> + Sized + 'static {
     fn set_value(&mut self, value: SharedString, window: &mut Window, cx: &mut Context<Self>);
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>);
     fn reshape(&mut self, shape: Self::Shape, window: &mut Window, cx: &mut Context<Self>);
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>);
 }
 
 /// The `type` of an `Input`: drives masking, numeric filtering, and semantic content type.
@@ -79,6 +82,9 @@ impl Widget for InputState {
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.set_placeholder(placeholder, window, cx);
     }
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        InputState::focus(self, window, cx);
+    }
     fn reshape(&mut self, kind: InputKind, window: &mut Window, cx: &mut Context<Self>) {
         self.set_masked(kind == InputKind::Password, window, cx);
         if kind == InputKind::Number {
@@ -106,6 +112,9 @@ impl Widget for TextareaState {
     }
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.set_placeholder(placeholder, window, cx);
+    }
+    fn focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        TextareaState::focus(self, window, cx);
     }
     fn reshape(&mut self, rows: usize, _: &mut Window, cx: &mut Context<Self>) {
         self.set_auto_grow(rows, rows.max(MAX_ROWS), cx);
@@ -202,10 +211,15 @@ fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape,
     let placeholder = Props::of(el).text("placeholder").unwrap_or_default();
     let state = rcx.use_state(TextField::<W>::new);
     let window = &mut *rcx.window;
-    state.update(rcx.cx, |s, cx| {
+    let widget = state.update(rcx.cx, |s, cx| {
         s.sync(field, value, placeholder, shape, window, cx);
         s.widget.clone()
-    })
+    });
+    let target = widget.downgrade();
+    rcx.set_label_target(Rc::new(move |window, cx| {
+        target.update(cx, |w, cx| w.focus(window, cx)).ok();
+    }));
+    widget
 }
 
 fn is_password(el: &Element) -> bool {
