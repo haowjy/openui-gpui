@@ -8,21 +8,28 @@ repository = "https://github.com/haowjy/openui-gpui"
 readme = "README.md"
 keywords = ["openui", "gpui", "generative-ui", "llm", "streaming"]
 categories = ["gui"]
-include = ["src/**", "assets/**", "fixtures/**", "examples/**", "tests/**", "/README.md", "/LICENSE"]
+include = ["src/**", "assets/**", "fixtures/**", "examples/**", "!examples/web/**", "tests/**", "/README.md", "/LICENSE"]
 
 [dependencies]
 openui-gpui-lang = { path = "openui-gpui-lang", version = "0.3.0" }
 # gpui-component 0.13 is built on the `gpui-pre` fork of GPUI, not crates.io `gpui` 0.2.
 gpui = { package = "gpui-pre", version = "=0.3.16" }
-gpui-component = { version = "=0.13.0", features = ["syntect"] }
 # Same Base and syntax definitions as gpui-component 0.13.
 gpui-base = { version = "=0.13.0", default-features = false, features = ["gpui-pre"] }
 syntect = { version = "5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
-two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 # The full Lucide catalog, so `Icon("any-lucide-name")` resolves.
 gpui-kit-assets = "0.13.0"
 # Dates for `DatePicker` (gpui-component's calendar is built on jiff).
 jiff = "1"
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+gpui-component = { version = "=0.13.0", features = ["syntect"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+gpui-component = "=0.13.0"
+syntect = { version = "5.3.0", default-features = false, features = ["default-syntaxes"] }
+web-time = "1"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
@@ -39,4 +46,4 @@ futures = "0.3"
 anyhow = "1"
 
 [workspace]
-members = ["snapshot", "openui-gpui-lang"]
+members = ["examples/web", "snapshot", "openui-gpui-lang"]

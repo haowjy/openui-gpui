@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenUI replay</title>
+<link rel="icon" href="data:,">
+<style>
+  html { color-scheme: light dark; }
+  body {
+    margin: 0;
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    font: 14px system-ui, sans-serif;
+    background: Canvas;
+    color: CanvasText;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .65rem 1rem;
+    padding: .75rem 1rem;
+    border-bottom: 1px solid GrayText;
+  }
+  h1 { font-size: 1rem; margin: 0 .5rem 0 0; }
+  label { display: flex; align-items: center; gap: .4rem; }
+  select, button { font: inherit; min-height: 2rem; }
+  #fixture { width: 11rem; }
+  #status { margin-left: auto; min-width: 7.5ch; }
+  body > p { padding: 1rem; }
+  #loading {
+    position: absolute;
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
+    width: min(20rem, calc(100% - 2rem));
+  }
+  #loading progress { width: 100%; }
+  #download-size { font-variant-numeric: tabular-nums; }
+</style>
+<header>
+  <h1>OpenUI replay</h1>
+  <label>Fixture <select id="fixture" disabled></select></label>
+  <label>Speed <select id="speed" disabled>
+    <option value="60">Slow</option>
+    <option value="24" selected>Normal</option>
+    <option value="8">Fast</option>
+  </select></label>
+  <button id="replay" disabled>Replay</button>
+  <button id="show-all" disabled>Show all</button>
+  <label><input type="checkbox" id="dark" disabled>Dark mode</label>
+  <span id="status" role="status"></span>
+</header>
+<div id="loading">
+  <label for="download">Loading the GPUI renderer</label>
+  <progress id="download"></progress>
+  <div id="download-size"></div>
+</div>
+<script type="module" src="./replay.js"></script>
+</html>

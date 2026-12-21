@@ -65,8 +65,12 @@ fn load(path: &Path) -> Fixture {
 
 fn load_tools(path: &Path) -> BTreeMap<String, Value> {
     let Ok(text) = std::fs::read_to_string(path) else { return BTreeMap::new() };
-    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    json.as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), Value::from_json(v))).collect()).unwrap_or_default()
+    tool_answers(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+pub fn tool_answers(text: &str) -> serde_json::Result<BTreeMap<String, Value>> {
+    let json: serde_json::Value = serde_json::from_str(text)?;
+    Ok(json.as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), Value::from_json(v))).collect()).unwrap_or_default())
 }
 
 /// Every `fixtures/*.tools.json` merged into one mock tool set, for examples not tied to one fixture.
@@ -139,8 +143,10 @@ pub fn prefix_len(source: &str, percent: u32) -> usize {
 /// Fetches remote images (`Image`, `ImageBlock`, `ImageGallery` URLs): GPUI ships only a client
 /// that refuses every request, so a host installs one (`App::set_http_client`). Each request
 /// blocks a thread of its own, which is plenty for a demo's handful of images.
+#[cfg(not(target_family = "wasm"))]
 pub struct UreqClient;
 
+#[cfg(not(target_family = "wasm"))]
 impl http_client::HttpClient for UreqClient {
     fn user_agent(&self) -> Option<&http_client::http::HeaderValue> {
         None
