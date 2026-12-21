@@ -20,6 +20,10 @@
 //! - [`Registry`]: component name → render function; add or override entries.
 //! - [`RenderCx`]: what a render function gets (props, children, widget state, actions).
 //! - [`Tools`]: how `Query`/`Mutation` statements reach the host's data.
+//! - [`lang`]: the parser and runtime underneath (`openui-gpui-lang`), for the types the API above
+//!   hands out ([`Runtime`](lang::runtime::Runtime), [`Plan`](lang::Plan),
+//!   [`PromptOptions`](lang::PromptOptions), [`message`](lang::message)), so a host needs no
+//!   direct dependency on it, nor one that could drift to another version.
 
 mod charts;
 mod components;
@@ -30,6 +34,8 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
+/// The parser and runtime this crate renders with; the re-exports below are its everyday types.
+pub use openui_gpui_lang as lang;
 pub use openui_gpui_lang::message::KeptState;
 pub use openui_gpui_lang::runtime::{Event as ActionEvent, Reply, SavedRead, ToolError};
 pub use openui_gpui_lang::{ComponentGroup, Element, Library, Map, Problem, Value, merge, merge_with_root};

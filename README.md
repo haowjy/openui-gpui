@@ -143,6 +143,10 @@ impl Tools for MyTools {
 Return a spawned task instead of `Task::ready` for real I/O. If pages load remote images,
 install an HTTP client with `cx.set_http_client`: GPUI's default refuses every request.
 
+The parser and runtime are re-exported as `openui_gpui::lang` (the `openui-gpui-lang` crate), for
+types such as `lang::runtime::Runtime`, `lang::Plan` or `lang::message`; don't add
+`openui-gpui-lang` as a dependency of your own.
+
 ### Keep a page with its conversation
 
 A page holds what the person did to it: tabs picked, fields filled, the query results it showed.

@@ -56,13 +56,13 @@ fn legacy_action_objects_lower_to_plans() {
 
     let el_ctx = make_el(json!({ "type": "continue_conversation", "context": { "id": 7 } }));
     let plan = Props::of(&el_ctx).plan("action").unwrap();
-    assert!(matches!(&plan.steps[0], openui_gpui_lang::Step::ToAssistant { context: Some(_), .. }));
+    assert!(matches!(&plan.steps[0], openui_gpui::lang::Step::ToAssistant { context: Some(_), .. }));
 
     let el_custom = make_el(json!({ "type": "copy_text", "params": { "text": "hello" } }));
     let plan = Props::of(&el_custom).plan("action").unwrap();
     assert!(matches!(
         &plan.steps[0],
-        openui_gpui_lang::Step::Custom { name, params }
+        openui_gpui::lang::Step::Custom { name, params }
         if name == "copy_text" && params.get("text") == Some(&Value::Str("hello".into()))
     ));
 }
