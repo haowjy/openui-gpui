@@ -44,11 +44,11 @@ fn description(text: SharedString, cx: &App) -> gpui::Div {
 
 // MARK: Select
 
-/// One `SelectItem` in the dropdown.
+/// One `SelectItem` in the dropdown (or option of an `EditableTable` select column).
 #[derive(Clone, PartialEq)]
-struct Choice {
-    value: SharedString,
-    label: SharedString,
+pub(crate) struct Choice {
+    pub(crate) value: SharedString,
+    pub(crate) label: SharedString,
 }
 
 impl SearchableListItem for Choice {
@@ -63,7 +63,7 @@ impl SearchableListItem for Choice {
     }
 }
 
-type ChoiceList = SelectState<Vec<Choice>>;
+pub(crate) type ChoiceList = SelectState<Vec<Choice>>;
 
 /// The view state of a `Select`: the dropdown, and what it last showed.
 struct SelectField {

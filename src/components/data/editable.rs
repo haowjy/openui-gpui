@@ -11,11 +11,12 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, InteractiveElement as _,
-    IntoElement as _, KeyBinding, KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, prelude::FluentBuilder as _,
-    px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, DismissEvent, Entity, FocusHandle, Focusable as _,
+    InteractiveElement as _, IntoElement as _, KeyBinding, KeyDownEvent, MouseDownEvent, ParentElement as _,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div,
+    prelude::FluentBuilder as _, px,
 };
+use gpui_base::actions::Confirm;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
     button::{Button, ButtonVariants as _},
@@ -23,13 +24,13 @@ use gpui_component::{
     date_picker::{DatePicker, DatePickerEvent, DatePickerState},
     h_flex,
     input::{Input, InputEvent, InputState, Position},
-    menu::{DropdownMenu as _, PopupMenuItem},
+    select::{Select, SelectEvent, SelectState},
     v_flex,
 };
 use jiff::civil;
 use openui_gpui_lang::{Element, Map, Value, js};
 
-use crate::components::forms::DATE_DISPLAY;
+use crate::components::forms::{Choice, ChoiceList, DATE_DISPLAY};
 use crate::components::icon::lucide_icon;
 use crate::render::{Props, Registry, RenderCx, RuntimeHandle, placeholder};
 
@@ -70,8 +71,8 @@ struct Column {
     kind: Kind,
     header: SharedString,
     width: f32,
-    /// `(value, label)` for select columns.
-    options: Vec<(SharedString, SharedString)>,
+    /// What a select column offers.
+    options: Vec<Choice>,
 }
 
 fn columns(el: &Element) -> Vec<Column> {
@@ -99,7 +100,7 @@ fn columns(el: &Element) -> Vec<Column> {
                     Value::Map(m) => {
                         let o = Props(m);
                         let value = o.text("value")?;
-                        Some((value.clone(), o.text("label").unwrap_or(value)))
+                        Some(Choice { label: o.text("label").unwrap_or_else(|| value.clone()), value })
                     }
                     _ => None,
                 })
@@ -236,6 +237,9 @@ struct TableState {
     /// Rows and columns as last drawn, for moving the selection.
     size: (usize, usize),
     selected: Option<(usize, usize)>,
+    /// The menu of the selected cell, when it is a select cell, as last drawn: Enter, F2 or
+    /// Space on the grid opens it.
+    selected_menu: Option<FocusHandle>,
     editing: Option<Editing>,
 }
 
@@ -368,6 +372,7 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         staging: Staging::default(),
         size: (0, 0),
         selected: None,
+        selected_menu: None,
         editing: None,
     });
     let rows: Vec<Row> = state.update(rcx.cx, |s, _| {
@@ -376,6 +381,7 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         s.size = (rows.len(), cols.len());
         // New data or columns can leave the selection outside the grid.
         s.selected = s.selected.filter(|&(r, c)| r < rows.len() && c < cols.len());
+        s.selected_menu = None;
         rows
     });
 
@@ -482,11 +488,16 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
                     "down" => s.moved(current, Move::Down),
                     "left" => (current.0, current.1.saturating_sub(1)),
                     "right" => (current.0, (current.1 + 1).min(s.size.1 - 1)),
-                    "enter" | "f2" if s.selected.is_some() => {
+                    "enter" | "f2" | "space" if s.selected.is_some() => {
                         let kind = nav_cols[current.1].kind;
-                        if matches!(kind, Kind::Text | Kind::Number | Kind::Url) {
+                        if matches!(kind, Kind::Text | Kind::Number | Kind::Url) && key != "space" {
                             cx.stop_propagation();
                             start_edit(s, current, kind, window, cx);
+                        } else if let Some(menu) = s.selected_menu.clone() {
+                            // The select opens on its own Confirm, as from its own Enter.
+                            cx.stop_propagation();
+                            menu.focus(window, cx);
+                            menu.dispatch_action(&Confirm { secondary: false }, window, cx);
                         }
                         return;
                     }
@@ -577,38 +588,28 @@ fn cell(
     }
 
     if col.kind == Kind::Select {
-        let is_empty = text.is_empty();
-        let label: SharedString = if is_empty {
-            "Select an option".into()
-        } else {
-            col.options.iter().find(|(v, _)| *v == text).map_or_else(|| text.clone(), |(_, l)| l.clone())
-        };
-        let options = col.options.clone();
-        let state_for_menu = state.clone();
-        let current = text.clone();
-        let menu = Button::new(id)
-            .ghost()
-            .small()
-            .w_full()
-            .label(label)
-            .when(is_empty, |b| b.text_color(muted))
-            .dropdown_caret(true)
-            .disabled(streaming)
-            .dropdown_menu(move |menu, _, _| {
-                options.iter().fold(menu, |menu, (value, label)| {
-                    let state = state_for_menu.clone();
-                    let value = value.clone();
-                    menu.item(PopupMenuItem::new(label.clone()).checked(value == current).on_click(
-                        move |_, window, cx| {
-                            state.update(cx, |s, cx| {
-                                s.staging.set_cell(r, c, Value::Str(value.to_string()));
-                                s.select((r, c), window, cx);
-                            });
-                        },
-                    ))
-                })
-            });
-        return slot.px_1().capture_any_mouse_down(select_on_press).child(menu).into_any_element();
+        let value = (!text.is_empty()).then(|| text.clone());
+        let mut items = col.options.clone();
+        // A value the column doesn't offer still shows, as the cell's text would.
+        if let Some(v) = value.as_ref().filter(|v| !items.iter().any(|o| o.value == **v)) {
+            items.push(Choice { value: v.clone(), label: v.clone() });
+        }
+        let table = state.downgrade();
+        let menu =
+            rcx.use_part_state(&format!("select.{r}.{c}"), |window, cx| SelectCell::new(table, (r, c), window, cx));
+        let menu = menu.update(rcx.cx, |m, cx| m.sync(items, value, rcx.window, cx));
+        if is_selected {
+            let handle = menu.focus_handle(rcx.cx);
+            state.update(rcx.cx, |s, _| s.selected_menu = Some(handle));
+        }
+        return slot
+            .px_1()
+            .capture_any_mouse_down(select_on_press)
+            // The select fills its parent's height; an auto-height frame keeps it centred.
+            .child(div().w_full().child(
+                Select::new(&menu).small().appearance(false).placeholder("Select an option").disabled(streaming),
+            ))
+            .into_any_element();
     }
 
     let slot = slot.id(id);
@@ -732,6 +733,67 @@ impl DateCell {
             self.picker.update(cx, |p, cx| p.set_date(date, window, cx));
         }
         self.picker.clone()
+    }
+}
+
+/// A select cell's menu, kept with the cell and showing its value.
+struct SelectCell {
+    select: Entity<ChoiceList>,
+    items: Vec<Choice>,
+    /// The cell's value when the menu last matched it.
+    shown: Option<SharedString>,
+    _events: [Subscription; 2],
+}
+
+impl SelectCell {
+    fn new(table: WeakEntity<TableState>, (r, c): (usize, usize), window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let select = cx.new(|cx| SelectState::new(Vec::new(), None, window, cx));
+        let picked = cx.subscribe(&select, {
+            let table = table.clone();
+            move |this, _, event: &SelectEvent<Vec<Choice>>, cx| {
+                let SelectEvent::Confirm(value) = event;
+                this.shown = value.clone();
+                let value = Value::Str(value.as_ref().map(ToString::to_string).unwrap_or_default());
+                table
+                    .update(cx, |s, cx| {
+                        s.staging.set_cell(r, c, value);
+                        cx.notify();
+                    })
+                    .ok();
+            }
+        });
+        // A pick or Escape leaves focus on the select itself: hand it back to the grid with this
+        // cell selected. A menu closed by focus moving elsewhere leaves focus where it went.
+        let closed = cx.subscribe_in(&select, window, move |_, select, _: &DismissEvent, window, cx| {
+            if select.focus_handle(cx).is_focused(window) {
+                table.update(cx, |s, cx| s.select((r, c), window, cx)).ok();
+            }
+        });
+        Self { select, items: Vec::new(), shown: None, _events: [picked, closed] }
+    }
+
+    /// The menu, offering `items` and showing `value` (the cell's value, which a reset or new
+    /// data can change).
+    fn sync(
+        &mut self,
+        items: Vec<Choice>,
+        value: Option<SharedString>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<ChoiceList> {
+        let reselect = items != self.items || value != self.shown;
+        if items != self.items {
+            self.items = items.clone();
+            self.select.update(cx, |s, cx| s.set_items(items, window, cx));
+        }
+        if reselect {
+            self.shown = value.clone();
+            self.select.update(cx, |s, cx| match &value {
+                Some(v) => s.set_selected_value(v, window, cx),
+                None => s.set_selected_index(None, window, cx),
+            });
+        }
+        self.select.clone()
     }
 }
 

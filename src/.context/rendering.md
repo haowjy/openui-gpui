@@ -146,12 +146,18 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's
   value only when that value moved away from what the widget last matched, so a reset reaches
   it but a later chunk never overwrites what the person is typing. See `forms/text.rs`. A
-  sub-part with its own widget (a table cell's date picker) uses `rcx.use_part_state(part, ...)`.
+  sub-part with its own widget (a table cell's date picker or select) uses
+  `rcx.use_part_state(part, ...)`. A control that must open from anywhere in its slot is a
+  widget that fills it (`Select`, `DatePicker`), not a `Button` with `.dropdown_menu(..)`: the
+  popover wraps that trigger in a container sized to the label, so `w_full` on the button doesn't
+  reach the slot and a click beside the label misses.
 - **Keys reach bindings first.** GPUI runs key bindings before key-down listeners, and
   gpui-component's `Root` binds Tab and Shift-Tab to moving focus, so `on_key_down("tab")` never
   fires inside a `Root`. A component that uses Tab itself binds its own actions in a deeper key
   context (`data/editable.rs`). A grid that moves a selection with arrows handles them only while
   its own focus handle is focused, so an open calendar, menu or text edit inside it keeps them.
+  When a cell's control closes on a pick or Escape it hands focus back to the grid with the
+  cell selected; one closed by focus moving elsewhere leaves focus there.
 - **Sections open where React opens them.** `Tabs` and `Accordion` show their first section
   from the first chunk, and a section the person picks stays picked. They don't follow the reply
   into the section being written: that made the view snap back to the first section when the

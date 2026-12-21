@@ -31,6 +31,7 @@ mod choice;
 mod range;
 mod text;
 
+pub(crate) use choice::{Choice, ChoiceList};
 pub(crate) use text::Passwords;
 
 /// How a picked date reads (`Jan 5, 2025`), as OpenUI's React date picker shows it.
