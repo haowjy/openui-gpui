@@ -102,21 +102,21 @@ struct AutoDismiss(Option<Task<()>>);
 
 fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let props = Props::of(el);
-    let binding = props.binding("visible").map(str::to_string);
+    let binding = props.binding("visible").cloned();
     let visible = match rcx.bound(el, "visible") {
         _ if binding.is_none() => true,
         Value::Bool(b) => b,
         Value::Str(s) => s == "true",
         _ => false,
     };
-    if let Some(name) = binding {
+    if let Some(binding) = binding {
         let timer = rcx.use_state(|_, _| AutoDismiss(None));
         let running = timer.read(rcx.cx).0.is_some();
         if visible && !running {
             let handle = rcx.handle();
             let task = rcx.cx.spawn(async move |cx| {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
-                cx.update(|cx| handle.write(&name, Value::Bool(false), cx));
+                cx.update(|cx| handle.write_binding(&binding, Value::Bool(false), cx));
             });
             timer.update(rcx.cx, |t, _| t.0 = Some(task));
         } else if !visible && running {

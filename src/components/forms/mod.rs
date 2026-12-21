@@ -14,6 +14,7 @@
 //! `FormControl`.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, Entity, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
@@ -22,7 +23,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Icon, IconName, StyledExt as _, h_flex, v_flex};
 use openui_gpui_lang::rules::{self, Rule};
 use openui_gpui_lang::runtime::Runtime;
-use openui_gpui_lang::{Element, Map, Plan, Step, Value, js};
+use openui_gpui_lang::{Binding, Element, Map, Plan, Step, Value, js};
 
 use crate::render::{FormScope, Props, Registry, RenderCx, RuntimeHandle, placeholder};
 
@@ -175,10 +176,10 @@ fn rules_of(el: &Element) -> Vec<Rule> {
 fn current_value(el: &Element, runtime: &Runtime, form: Option<&str>) -> Value {
     let props = Props::of(el);
     let stored = match props.binding("value") {
-        Some(var) => runtime.store().get(var).cloned().unwrap_or(Value::Null),
+        Some(b) => runtime.store().get(&b.target).cloned().unwrap_or(Value::Null),
         None => props.text("name").map_or(Value::Null, |name| runtime.field(form, &name)),
     };
-    let written = || props.get("value").filter(|v| !matches!(v, Value::Bind(_) | Value::Assign { .. })).cloned();
+    let written = || props.get("value").filter(|v| !matches!(v, Value::Bind(_))).cloned();
     match el.name.as_str() {
         "CheckBoxGroup" | "SwitchGroup" => toggles(el, &stored),
         "Chips" | "OptionCards" => {
@@ -235,7 +236,7 @@ struct Field {
     component: &'static str,
     name: SharedString,
     form: Option<SharedString>,
-    binding: Option<Value>,
+    binding: Option<Arc<Binding>>,
     rules: Vec<Rule>,
     handle: RuntimeHandle,
     validation: Option<Entity<FormValidation>>,
@@ -257,7 +258,7 @@ impl Field {
             component,
             name,
             form: form_name(rcx).map(SharedString::from),
-            binding: rcx.binding(el, "value"),
+            binding: Props::of(el).binding("value").cloned(),
             rules: rules_of(el),
             handle: rcx.handle(),
             validation,

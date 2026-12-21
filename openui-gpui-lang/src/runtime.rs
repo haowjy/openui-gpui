@@ -12,7 +12,7 @@ use crate::js;
 use crate::library::Library;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
-use crate::value::{Element, Map, Node, Plan, Step, Value};
+use crate::value::{Binding, Element, Map, Plan, Step, Value};
 
 /// A custom library function registered with [`Runtime`] (`@MyFunc(...)`).
 pub type LibFn = Arc<dyn Fn(&Map) -> Result<Value, String> + Send + Sync>;
@@ -516,23 +516,17 @@ impl Runtime {
         out
     }
 
-    /// Evaluates a reactive assignment transform (`$target = expr($value)`) with `$value` bound
-    /// to `raw_value`, and writes the result to `target`.
-    pub fn write_assign(&mut self, target: &str, expr: &Node, raw_value: Value) -> Vec<Effect> {
-        let evaluated = {
-            let host = PageWithExtra { runtime: self, extra: ("$value", &raw_value) };
-            Eval::new(&self.lib, &host).eval(expr, false)
+    /// Writes what a control bound to `binding` reports: as is, or through its transform with
+    /// `$value` as `value` (`$target = expr($value)`).
+    pub fn write_binding(&mut self, binding: &Binding, value: Value) -> Vec<Effect> {
+        let value = match &binding.transform {
+            None => value,
+            Some(expr) => {
+                let host = PageWithExtra { runtime: self, extra: ("$value", &value) };
+                Eval::new(&self.lib, &host).eval(expr, false)
+            }
         };
-        self.write(target, evaluated)
-    }
-
-    /// Writes through a binding value (`Value::Bind` or `Value::Assign`).
-    pub fn write_binding(&mut self, binding: &Value, raw_value: Value) -> Vec<Effect> {
-        match binding {
-            Value::Bind(target) => self.write(target, raw_value),
-            Value::Assign { target, expr } => self.write_assign(target, expr, raw_value),
-            _ => Vec::new(),
-        }
+        self.write(&binding.target, value)
     }
 
     fn norm_form(form: Option<&str>) -> Option<&str> {

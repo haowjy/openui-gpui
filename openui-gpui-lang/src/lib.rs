@@ -44,4 +44,4 @@ pub use parse::{Parsed, parse};
 pub use problem::Problem;
 pub use prompt::{PromptOptions, ToolSpec, generate_system_prompt};
 pub use stream::Stream;
-pub use value::{Element, Map, Node, Plan, Step, Value};
+pub use value::{Binding, Element, Map, Node, Plan, Step, Value};

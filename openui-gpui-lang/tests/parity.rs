@@ -78,9 +78,8 @@ $cents = 500"#;
     assert!(problems.is_empty(), "{problems:?}");
     let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
     let Value::Element(input) = &children[0] else { panic!() };
-    let binding = input.props["value"].clone();
-    assert!(matches!(binding, Value::Assign { ref target, .. } if target == "$cents"), "{binding:?}");
-    assert_eq!(binding.binding_target(), Some("$cents"));
+    let Value::Bind(binding) = input.props["value"].clone() else { panic!("{:?}", input.props["value"]) };
+    assert!(binding.target == "$cents" && binding.transform.is_some(), "{binding:?}");
 
     // Write raw value 12 -> $cents becomes 1200.
     let fx = rt.write_binding(&binding, Value::Num(12.0));

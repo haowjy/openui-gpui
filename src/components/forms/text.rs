@@ -250,7 +250,7 @@ impl Passwords {
         let props = Props::of(el);
         if is_password(el) {
             match props.binding("value") {
-                Some(var) if !self.states.iter().any(|s| s == var) => self.states.push(var.to_string()),
+                Some(b) if !self.states.contains(&b.target) => self.states.push(b.target.clone()),
                 Some(_) => {}
                 None => {
                     if let Some(name) = props.text("name") {

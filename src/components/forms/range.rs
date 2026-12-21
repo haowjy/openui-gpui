@@ -400,8 +400,8 @@ fn slider(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         [a] => SliderValue::Single(a),
         [] => SliderValue::Single(min),
     };
-    let has_explicit_default = props.get("defaultValue").is_some()
-        || props.get("value").is_some_and(|v| !matches!(v, Value::Bind(_) | Value::Assign { .. }));
+    let has_explicit_default =
+        props.get("defaultValue").is_some() || props.get("value").is_some_and(|v| !matches!(v, Value::Bind(_)));
     if let Some(field) = &field
         && has_explicit_default
     {

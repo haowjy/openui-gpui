@@ -103,14 +103,14 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 - **Actions run through the runtime.** `rcx.on_action(label, props.plan("action"))` gives a
   click handler that runs the plan (or, with none, sends the label to the assistant) in the
   enclosing form. Disable buttons while `rcx.streaming()`, as OpenUI's React renderer does.
-- **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(name)`, or as
-  `Value::Assign { target, expr }` for `$target = expr($value)` transforms; read its value with
-  `rcx.bound(el, "prop")`, and write with `rcx.binding(el, "prop")` +
-  `rcx.handle().write_binding(&binding, value, cx)` (or `rcx.handle().write(name, value, cx)` for
-  plain bindings).
+- **Bindings.** A bindable prop bound to `$name` arrives as `Value::Bind(binding)`: its
+  `target`, and for `$target = expr($value)` its `transform`. Read its value with
+  `rcx.bound(el, "prop")`; write with `rcx.handle().write_binding(binding, value, cx)`, taking
+  `binding` from `props.binding("prop")`, so the transform applies to every control that writes,
+  a dismissed `Callout` or a closed `Modal` included.
 - **Forms.** `Form` scopes its subtree with `rcx.with_form(scope, ...)`: controls read
   `rcx.form()` and report with `RuntimeHandle::set_field(form, component, name, value, cx)`, or
-  `write_binding`/`write` when bound to `$name` (`components/forms/` does both through its
+  `write_binding` when bound to `$name` (`components/forms/` does both through its
   `Field`). To hydrate untouched `defaultValue`/`defaultChecked` once `!rcx.streaming()`, call
   `RuntimeHandle::hydrate_default(form, component, name, value, cx)` (deferred safely past render;
   skips fields already set and keeps them pristine). The scope

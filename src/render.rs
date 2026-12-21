@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, ElementId, Entity, IntoElement, ParentElement as _, SharedString,
@@ -13,7 +14,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
 use openui_gpui_lang::runtime::Runtime;
-use openui_gpui_lang::{Element, Map, Node, Plan, Step, Value, js};
+use openui_gpui_lang::{Binding, Element, Map, Plan, Step, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
@@ -129,29 +130,9 @@ impl RuntimeHandle {
             .ok();
     }
 
-    /// Writes `$name` (a bound input, a dismissed callout).
-    pub fn write(&self, name: &str, value: Value, cx: &mut App) {
-        self.view
-            .update(cx, |view, cx| {
-                let effects = view.runtime_mut().write(name, value);
-                view.apply(effects, cx);
-            })
-            .ok();
-    }
-
-    /// Evaluates a reactive assignment transform (`$target = expr($value)`) and writes the result
-    /// to `target`.
-    pub fn write_assign(&self, target: &str, expr: &Node, value: Value, cx: &mut App) {
-        self.view
-            .update(cx, |view, cx| {
-                let effects = view.runtime_mut().write_assign(target, expr, value);
-                view.apply(effects, cx);
-            })
-            .ok();
-    }
-
-    /// Writes through a binding value (`Value::Bind` or `Value::Assign`).
-    pub fn write_binding(&self, binding: &Value, value: Value, cx: &mut App) {
+    /// Writes what a control bound to `binding` reports (a bound input, a dismissed callout),
+    /// through the binding's transform when it has one.
+    pub fn write_binding(&self, binding: &Binding, value: Value, cx: &mut App) {
         self.view
             .update(cx, |view, cx| {
                 let effects = view.runtime_mut().write_binding(binding, value);
@@ -321,25 +302,13 @@ impl<'a> RenderCx<'a> {
         out
     }
 
-    /// The value of a bindable prop: a bound `$name`'s current value (whether plain `Value::Bind`
-    /// or a transform `Value::Assign`), or the value written. A pending prop reads as null.
+    /// The value of a bindable prop: a bound `$name`'s current value, or the value written. A
+    /// pending prop reads as null.
     pub fn bound(&self, el: &Element, prop: &str) -> Value {
         match el.props.get(prop) {
-            Some(Value::Bind(name) | Value::Assign { target: name, .. }) => {
-                self.runtime.store().get(name).cloned().unwrap_or(Value::Null)
-            }
+            Some(Value::Bind(b)) => self.runtime.store().get(&b.target).cloned().unwrap_or(Value::Null),
             Some(Value::Pending) | None => Value::Null,
             Some(v) => v.clone(),
-        }
-    }
-
-    /// The binding value (`Value::Bind` or `Value::Assign`) on `prop`, if bound. Pass it to
-    /// [`RuntimeHandle::write_binding`] so both plain bindings and `$target = expr($value)`
-    /// transforms work uniformly.
-    pub fn binding(&self, el: &Element, prop: &str) -> Option<Value> {
-        match el.props.get(prop) {
-            Some(v @ (Value::Bind(_) | Value::Assign { .. })) => Some(v.clone()),
-            _ => None,
         }
     }
 
@@ -392,7 +361,7 @@ impl<'a> RenderCx<'a> {
             }
             // A stopped reply keeps its pending values: they show nothing once it isn't streaming.
             Value::Pending => self.streaming.then(|| self.slot_placeholder()),
-            Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Assign { .. } | Value::Expr(_) => None,
+            Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Expr(_) => None,
             Value::Str(s) if s.is_empty() => None,
             v => Some(div().child(js::to_string(v)).into_any_element()),
         }
@@ -560,9 +529,13 @@ impl<'a> Props<'a> {
         }
     }
 
-    /// The `$name` a bindable prop is bound to (for both `Value::Bind` and `Value::Assign`).
-    pub fn binding(&self, name: &str) -> Option<&'a str> {
-        self.get(name)?.binding_target()
+    /// What a bindable prop is bound to, if it is. Write through it with
+    /// [`RuntimeHandle::write_binding`], so a `$target = expr($value)` transform applies.
+    pub fn binding(&self, name: &str) -> Option<&'a Arc<Binding>> {
+        match self.get(name)? {
+            Value::Bind(b) => Some(b),
+            _ => None,
+        }
     }
 }
 
