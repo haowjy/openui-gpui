@@ -137,12 +137,13 @@ impl Drawn {
 impl OpenUiView {
     /// An empty page for OpenUI's standard library.
     pub fn new(cx: &mut Context<Self>) -> OpenUiView {
-        crate::components::syntax::warm(cx);
-        OpenUiView::with_library(crate::standard_library(), Registry::standard())
+        OpenUiView::with_library(crate::standard_library(), Registry::standard(), cx)
     }
 
     /// An empty page for a custom library and the renderers that draw it.
-    pub fn with_library(library: Arc<Library>, registry: Registry) -> OpenUiView {
+    pub fn with_library(library: Arc<Library>, registry: Registry, cx: &mut Context<Self>) -> OpenUiView {
+        // Compiles the common code grammars in the background, before the first code block.
+        crate::components::syntax::warm(cx);
         OpenUiView {
             runtime: Runtime::new(library.clone()),
             library,

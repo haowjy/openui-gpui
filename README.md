@@ -188,7 +188,7 @@ registry.register("Weather", |el, rcx| {
     let city = props.text("city").unwrap_or_default();
     div().child(format!("Weather in {city}")).into_any_element()
 });
-let view = cx.new(|_| OpenUiView::with_library(my_library, registry));
+let view = cx.new(|cx| OpenUiView::with_library(my_library, registry, cx));
 ```
 
 `src/.context/rendering.md` explains how a render function reads props safely mid-stream,

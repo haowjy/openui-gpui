@@ -157,7 +157,7 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
             .build(),
     );
 
-    let view = cx.new(|_| OpenUiView::with_library(lib.clone(), Registry::standard()));
+    let view = cx.new(|cx| OpenUiView::with_library(lib.clone(), Registry::standard(), cx));
 
     // Stream a framed message split across chunks, including context state and end marker.
     let chunks = [
