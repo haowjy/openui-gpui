@@ -19,8 +19,9 @@ use gpui_component::{
 };
 use openui_gpui_lang::{Element, Map, Value, js};
 
-use super::{Field, current_value};
+use super::{Field, current_value, form_name};
 use crate::components::icon::icon_of;
+use crate::components::markdown;
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -124,11 +125,14 @@ fn select(el: &Element, rcx: &mut RenderCx) -> AnyElement {
             Some(Choice { value, label })
         })
         .collect();
-    let value = match current_value(el, rcx.runtime(), rcx.form()) {
+    let value = match current_value(el, rcx.runtime(), form_name(rcx)) {
         Value::Null => None,
         Value::Str(s) if s.is_empty() => None,
         v => Some(SharedString::from(js::to_string(&v))),
     };
+    if let (Some(field), Some(v)) = (&field, &value) {
+        field.hydrate(Value::Str(v.to_string()), rcx);
+    }
     let state = rcx.use_state(SelectField::new);
     let window = &mut *rcx.window;
     state.update(rcx.cx, |s, cx| s.sync(field, items, value, window, cx));
@@ -183,8 +187,17 @@ fn toggle_handler(
 
 fn check_box_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "CheckBoxGroup", rcx);
-    let value = current_value(el, rcx.runtime(), rcx.form());
-    let rows: Vec<AnyElement> = toggle_items(el, &value)
+    let value = current_value(el, rcx.runtime(), form_name(rcx));
+    let items = toggle_items(el, &value);
+    if items.is_empty() && !rcx.streaming() {
+        return gpui::Empty.into_any_element();
+    }
+    if let Some(field) = &field
+        && !items.is_empty()
+    {
+        field.hydrate(value.clone(), rcx);
+    }
+    let rows: Vec<AnyElement> = items
         .into_iter()
         .enumerate()
         .map(|(i, (name, label, desc, on))| {
@@ -202,14 +215,29 @@ fn check_box_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn switch_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "SwitchGroup", rcx);
-    let value = current_value(el, rcx.runtime(), rcx.form());
-    let rows: Vec<AnyElement> = toggle_items(el, &value)
+    let value = current_value(el, rcx.runtime(), form_name(rcx));
+    let items = toggle_items(el, &value);
+    if items.is_empty() && !rcx.streaming() {
+        return gpui::Empty.into_any_element();
+    }
+    if let Some(field) = &field
+        && !items.is_empty()
+    {
+        field.hydrate(value.clone(), rcx);
+    }
+    let rows: Vec<AnyElement> = items
         .into_iter()
         .enumerate()
         .map(|(i, (name, label, desc, on))| {
             let theme = rcx.cx.theme();
+            let toggle_text = toggle_handler(field.clone(), &value, name.clone());
             let text = v_flex()
+                .id(rcx.id(&format!("label.{i}")))
+                .flex_1()
+                .min_w_0()
                 .gap_0p5()
+                .cursor_pointer()
+                .on_click(move |_, window, cx| toggle_text(&!on, window, cx))
                 .when(!label.is_empty(), |t| t.child(div().text_sm().font_medium().child(label)))
                 .children(desc.map(|d| description(d, rcx.cx)));
             h_flex()
@@ -243,7 +271,7 @@ fn switch_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
 fn radio_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let field = Field::of(el, "RadioGroup", rcx);
-    let selected = current_value(el, rcx.runtime(), rcx.form());
+    let selected = current_value(el, rcx.runtime(), form_name(rcx));
     let mut values = Vec::new();
     let mut radios = Vec::new();
     for (i, item) in Props::of(el).elements("items").enumerate() {
@@ -253,6 +281,14 @@ fn radio_group(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         let desc = item.text("description").filter(|d| !d.is_empty()).map(|d| description(d, rcx.cx));
         radios.push(Radio::new(rcx.id(&format!("item.{i}"))).label(label).children(desc));
         values.push(value);
+    }
+    if radios.is_empty() && !rcx.streaming() {
+        return gpui::Empty.into_any_element();
+    }
+    if let Some(field) = &field
+        && !selected.is_null()
+    {
+        field.hydrate(selected.clone(), rcx);
     }
     let index = values.iter().position(|v| selected.as_str() == Some(v.as_ref()));
     RadioGroup::vertical(rcx.id("group"))
@@ -276,14 +312,22 @@ struct Selection {
 }
 
 impl Selection {
-    fn of(el: &Element, component: &'static str, default_type: &str, rcx: &RenderCx) -> Selection {
+    fn of(el: &Element, component: &'static str, default_type: &str, rcx: &mut RenderCx) -> Selection {
+        let field = Field::of(el, component, rcx);
         let multiple = Props::of(el).str("type").unwrap_or(default_type) == "multiple";
-        let selected = match current_value(el, rcx.runtime(), rcx.form()) {
+        let current = current_value(el, rcx.runtime(), form_name(rcx));
+        if let Some(field) = &field
+            && !current.is_null()
+            && (Props::of(el).get("defaultValue").is_some() || !matches!(&current, Value::List(l) if l.is_empty()))
+        {
+            field.hydrate(current.clone(), rcx);
+        }
+        let selected = match current {
             Value::List(items) => items.iter().filter_map(|v| v.as_str().map(SharedString::from)).collect(),
             Value::Str(s) => vec![s.into()],
             _ => Vec::new(),
         };
-        Selection { field: Field::of(el, component, rcx), multiple, selected }
+        Selection { field, multiple, selected }
     }
 
     fn contains(&self, value: &str) -> bool {
@@ -439,8 +483,17 @@ fn option_card(item: &Element, value: SharedString, selection: &Selection, rcx: 
             v_flex()
                 .gap_0p5()
                 .min_w_0()
-                .child(div().font_semibold().text_color(if disabled { muted } else { theme.foreground }).child(title))
-                .children(subtitle.map(|s| div().text_sm().text_color(muted).child(s))),
+                .child(
+                    div()
+                        .font_semibold()
+                        .text_color(if disabled { muted } else { theme.foreground })
+                        .child(markdown(rcx, "title", title).selectable(false)),
+                )
+                .children(
+                    subtitle.map(|s| {
+                        div().text_sm().text_color(muted).child(markdown(rcx, "subtitle", s).selectable(false))
+                    }),
+                ),
         )
         .map(|card| {
             if disabled {
