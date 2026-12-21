@@ -34,7 +34,7 @@ fn sampled_prefixes_of_every_fixture_draw(cx: &mut TestAppContext) {
 }
 
 /// Every prefix, one character at a time (~4 minutes in debug, ~30 s with `--release`):
-/// `cargo test --release -- --ignored`.
+/// `cargo test --release --test stream_prefixes -- --ignored`.
 #[gpui::test]
 #[ignore]
 fn every_prefix_of_every_fixture_draws(cx: &mut TestAppContext) {
