@@ -4,10 +4,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenUI · GPUI: streaming replies in the browser</title>
 <link rel="icon" href="data:,">
+<link rel="preload" href="assets/fonts/Inter-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="assets/fonts/Inter-SemiBold.ttf" as="font" type="font/ttf" crossorigin>
 <script>
   document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 </script>
 <style>
+  /* The canvas loads these same files (replay.js), so the chrome and the answers set type alike. */
+  @font-face { font-family: Inter; font-weight: 400; font-display: swap; src: url(assets/fonts/Inter-Regular.ttf) format("truetype"); }
+  @font-face { font-family: Inter; font-weight: 400; font-style: italic; font-display: swap; src: url(assets/fonts/Inter-Italic.ttf) format("truetype"); }
+  @font-face { font-family: Inter; font-weight: 500; font-display: swap; src: url(assets/fonts/Inter-Medium.ttf) format("truetype"); }
+  @font-face { font-family: Inter; font-weight: 600; font-display: swap; src: url(assets/fonts/Inter-SemiBold.ttf) format("truetype"); }
+  @font-face { font-family: Inter; font-weight: 700; font-display: swap; src: url(assets/fonts/Inter-Bold.ttf) format("truetype"); }
+  @font-face { font-family: "JetBrains Mono"; font-weight: 400; font-display: swap; src: url(assets/fonts/JetBrainsMono-Regular.ttf) format("truetype"); }
+
   /* The renderer's palette (`openui_gpui::theme`), so the chrome and the canvas read as one surface. */
   :root {
     color-scheme: light;
@@ -23,7 +33,7 @@
     --on-primary: #fdfdfd;
     --radius: 10px;
     --radius-lg: 16px;
-    --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   }
   :root[data-theme="dark"] {
     color-scheme: dark;
@@ -44,7 +54,7 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-columns: minmax(0, 1fr);
     overflow: hidden;
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font: 15px/1.5 Inter, system-ui, sans-serif;
     background: var(--bg);
     color: var(--fg);
   }
@@ -68,7 +78,7 @@
     display: flex;
     align-items: center;
     gap: .55rem;
-    font-weight: 650;
+    font-weight: 600;
     color: inherit;
     text-decoration: none;
     white-space: nowrap;
@@ -143,7 +153,45 @@
     gap: 1rem;
   }
   body.with-source #chat { grid-template-columns: minmax(0, 1fr) minmax(18rem, 30rem); padding-right: 1.25rem; }
-  #stage { min-width: 0; min-height: 0; }
+  /* The transcript scrolls natively: #track is as tall as GPUI's laid-out transcript, and the
+     canvas sticks to the top of the scroll area at its size, drawing the transcript at the scroll
+     position. GPUI sets the canvas's inline size and touch-action, hence the !important. */
+  #stage { position: relative; min-width: 0; min-height: 0; }
+  #scroller {
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+    container-type: size;
+    background: var(--bg);
+  }
+  #scroller:focus { outline: none; }
+  #track { min-height: 100%; }
+  #track > canvas {
+    position: sticky;
+    top: 0;
+    width: 100% !important;
+    height: 100cqh !important;
+    touch-action: pan-y pinch-zoom !important;
+  }
+  #jump {
+    position: absolute;
+    bottom: 1rem;
+    left: 50%;
+    translate: -50% 0;
+    display: flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .4rem .9rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: 0 2px 8px rgb(0 0 0 / .08);
+    font-size: .8125rem;
+    font-weight: 500;
+  }
+  #jump:hover { background: var(--sunk); }
   #source {
     display: none;
     flex-direction: column;
@@ -157,26 +205,38 @@
   body.with-source #source { display: flex; }
   .source-head {
     display: flex;
-    flex-wrap: wrap;
     justify-content: space-between;
-    gap: .15rem 1rem;
-    padding: .55rem .9rem;
+    gap: 1rem;
+    padding: .6rem 1rem;
     border-bottom: 1px solid var(--border);
     font-size: .8125rem;
     color: var(--fg-2);
+    white-space: nowrap;
   }
-  .source-head strong { font-weight: 600; color: var(--fg); }
-  #stats { font-variant-numeric: tabular-nums; }
+  .source-head strong { font-weight: 500; }
+  #stats { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
   #code {
     flex: 1;
     min-height: 0;
     margin: 0;
-    padding: .75rem .9rem;
+    padding: .85rem 1rem;
     overflow: auto;
-    font: 12.5px/1.55 var(--mono);
+    font: 13px/1.6 var(--mono);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }
+  body.streaming #code::after {
+    content: "";
+    display: inline-block;
+    width: .55em;
+    height: 1.15em;
+    margin-left: 1px;
+    vertical-align: text-bottom;
+    background: var(--primary);
+    animation: blink 1s steps(1) infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { body.streaming #code::after { animation: none; } }
 
   /* Composer */
   .composer { padding: .5rem 1.25rem 1rem; }
@@ -288,7 +348,12 @@
     </div>
   </section>
   <section id="chat">
-    <div id="stage"></div>
+    <div id="stage">
+      <div id="scroller" tabindex="-1"><div id="track"></div></div>
+      <button id="jump" hidden>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>Jump to latest
+      </button>
+    </div>
     <aside id="source" aria-label="OpenUI Lang source">
       <div class="source-head"><strong>OpenUI Lang</strong><span id="stats" aria-live="off"></span></div>
       <pre id="code"></pre>

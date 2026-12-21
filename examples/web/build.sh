@@ -13,7 +13,7 @@ print(assets)
 target=${paths[0]}
 assets=${paths[1]}
 out=${1:-"$target/web-demo"}
-mkdir -p "$out/assets"
+mkdir -p "$out/assets/fonts"
 cargo build --locked --release --target wasm32-unknown-unknown -p openui-web-demo
 wasm-bindgen --target web --no-typescript --remove-name-section --out-dir "$out" \
   "$target/wasm32-unknown-unknown/release/openui_web_demo.wasm"
@@ -26,5 +26,6 @@ with open(sys.argv[2], "w") as out:
     json.dump({f"icons/{p.name}": p.read_text() for p in sorted(pathlib.Path(sys.argv[1]).glob("*.svg"))},
               out, separators=(",", ":"))
 PYCODE
-cp "$assets/LICENSE-LUCIDE" examples/web/fonts/*LICENSE* "$out/assets/"
+cp "$assets/LICENSE-LUCIDE" "$out/assets/"
+cp examples/web/fonts/* "$out/assets/fonts/"
 echo "$out"
