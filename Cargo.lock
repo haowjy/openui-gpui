@@ -4881,7 +4881,7 @@ checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
 name = "openui-gpui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "futures",
@@ -4901,7 +4901,7 @@ dependencies = [
 
 [[package]]
 name = "openui-gpui-lang"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fancy-regex 0.14.0",
  "icu_collator",
