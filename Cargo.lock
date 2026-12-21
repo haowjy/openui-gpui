@@ -4897,6 +4897,7 @@ dependencies = [
  "syntect",
  "two-face",
  "ureq",
+ "web-time",
 ]
 
 [[package]]
@@ -4910,6 +4911,19 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
+]
+
+[[package]]
+name = "openui-web-demo"
+version = "0.0.0"
+dependencies = [
+ "gpui-component",
+ "gpui-pre",
+ "gpui-pre-web",
+ "js-sys",
+ "openui-gpui",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

@@ -3,10 +3,10 @@
 use std::{
     collections::HashMap,
     ops::Range,
-    sync::{Arc, LazyLock, Mutex, Once},
+    sync::{Arc, LazyLock, Mutex},
 };
 
-use gpui::{App, HighlightStyle, SharedString};
+use gpui::{HighlightStyle, SharedString};
 use gpui_base::{input::HighlightStyleResolver, text::CodeBlock};
 use gpui_component::highlighter::HighlightTheme;
 use syntect::{
@@ -14,10 +14,20 @@ use syntect::{
     util::LinesWithEndings,
 };
 
+#[cfg(not(target_family = "wasm"))]
 static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(two_face::syntax::extra_newlines);
 
-pub(crate) fn warm(cx: &App) {
-    static STARTED: Once = Once::new();
+// The web build uses the smaller stock grammar set and compiles regexes on demand.
+#[cfg(target_family = "wasm")]
+static SYNTAXES: LazyLock<SyntaxSet> = LazyLock::new(SyntaxSet::load_defaults_newlines);
+
+// The browser's dispatcher is single-threaded: a warm-up there would run on the UI thread.
+#[cfg(target_family = "wasm")]
+pub(crate) fn warm(_: &gpui::App) {}
+
+#[cfg(not(target_family = "wasm"))]
+pub(crate) fn warm(cx: &gpui::App) {
+    static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
         cx.background_executor()
             .spawn(async {

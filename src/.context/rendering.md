@@ -192,7 +192,9 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   lines of each fence and reparses only its provisional tail and new lines. Retain the callback
   Arc across draws so Base can reuse highlights of untouched blocks. On host surfaces with
   inverted foreground colours, the explicit callback still uses the theme's syntax palette
-  instead of suppressing highlighting as Base's default callback would.
+  instead of suppressing highlighting as Base's default callback would. On wasm, the callback
+  uses Syntect's smaller bundled grammar set rather than two-face and loads it on demand: the
+  browser's single-threaded dispatcher would otherwise run the warm-up on the UI thread.
 
 ## Adding a component group
 

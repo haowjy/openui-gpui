@@ -1,0 +1,17 @@
+[package]
+name = "openui-web-demo"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+openui-gpui = { path = "../.." }
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+gpui_web = { package = "gpui-pre-web", version = "=0.3.16", default-features = false }
+gpui-component = "=0.13.0"
+js-sys = "0.3"
+serde_json = "1"
+wasm-bindgen = "0.2"
