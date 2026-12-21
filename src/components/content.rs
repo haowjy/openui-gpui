@@ -6,16 +6,12 @@ use std::time::Duration;
 use gpui::{
     AnyElement, Hsla, IntoElement as _, ParentElement as _, Styled as _, Task, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{
-    ActiveTheme as _, StyledExt as _,
-    alert::{Alert, AlertVariant},
-    v_flex,
-};
+use gpui_component::{ActiveTheme as _, StyledExt as _, v_flex};
 use openui_gpui_lang::{Element, Value};
 
 use super::data::media::picture;
 use super::layout::flex;
-use super::markdown;
+use super::{markdown, with_code_block_actions};
 use crate::render::{Flow, Props, Registry, RenderCx, placeholder};
 
 pub(crate) fn register(registry: &mut Registry) {
@@ -31,15 +27,17 @@ pub(crate) fn register(registry: &mut Registry) {
         .register("Image", image);
 }
 
-/// The container look shared by `Card` and `MarkDownRenderer`: `card` is outlined, `sunk` a
-/// recessed panel, `clear` bare.
+/// The container look shared by `Card` and `MarkDownRenderer`: `card` is an elevated surface,
+/// `sunk` a recessed panel, `clear` transparent with horizontal padding (`card.scss`).
 fn surface(variant: Option<&str>, rcx: &RenderCx) -> gpui::Div {
     let theme = rcx.cx.theme();
     let d = div().w_full();
     match variant {
-        Some("clear") => d,
-        Some("sunk") => d.p(px(18.)).rounded(theme.radius_lg).bg(theme.muted).border_1().border_color(theme.border),
-        _ => d.p(px(18.)).rounded(theme.radius_lg).bg(theme.background).border_1().border_color(theme.border),
+        Some("clear") => d.px(px(18.)),
+        Some("sunk") => {
+            d.p(px(18.)).rounded(theme.radius_lg).bg(theme.muted).border_1().border_color(theme.border).shadow_xs()
+        }
+        _ => d.p(px(18.)).rounded(theme.radius_lg).bg(theme.popover).border_1().border_color(theme.border).shadow_xs(),
     }
 }
 
@@ -128,19 +126,27 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     if !visible {
         return gpui::Empty.into_any_element();
     }
-    let variant = match props.str("variant") {
-        Some("info") => AlertVariant::Info,
-        Some("warning") => AlertVariant::Warning,
-        Some("error") => AlertVariant::Error,
-        Some("success") => AlertVariant::Success,
-        _ => AlertVariant::Default,
+    let theme = rcx.cx.theme();
+    let variant = props.str("variant");
+    let accent: Hsla = match variant {
+        Some("info") => theme.info,
+        Some("warning") => theme.warning,
+        Some("error" | "danger") => theme.danger,
+        Some("success") => theme.success,
+        _ => theme.foreground,
     };
-    let description = props.text("description").unwrap_or_default();
-    let mut alert = Alert::new(rcx.id("alert"), markdown(rcx, "description", description)).with_variant(variant);
-    if let Some(title) = props.text("title") {
-        alert = alert.title(title);
-    }
-    alert.into_any_element()
+    let title_color = if variant.is_some_and(|v| v != "neutral") { accent } else { theme.foreground };
+    let title = props.text("title").map(|t| div().font_semibold().text_color(title_color).child(t));
+    let description = props.text("description").map(|d| markdown(rcx, "description", d));
+    v_flex()
+        .w_full()
+        .px(px(14.))
+        .gap_0p5()
+        .border_l_2()
+        .border_color(accent)
+        .children(title)
+        .children(description)
+        .into_any_element()
 }
 
 fn text_callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
@@ -178,7 +184,9 @@ fn code_block(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let fence = "`".repeat(longest.max(2) + 1);
     let source = format!("{fence}{language}\n{code}\n{fence}");
     // Code shows as written: no per-word fade.
-    gpui_component::text::TextView::markdown(rcx.id("code"), source).selectable(true).w_full().into_any_element()
+    with_code_block_actions(gpui_component::text::TextView::markdown(rcx.id("code"), source).selectable(true))
+        .w_full()
+        .into_any_element()
 }
 
 fn inline_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {
@@ -186,8 +194,10 @@ fn inline_header(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let muted = rcx.cx.theme().muted_foreground;
     v_flex()
         .gap_0p5()
-        .children(props.text("heading").map(|h| div().font_semibold().child(h)))
-        .children(props.text("description").map(|d| div().text_sm().text_color(muted).child(d)))
+        .children(props.text("heading").map(|h| div().font_semibold().child(markdown(rcx, "heading", h))))
+        .children(
+            props.text("description").map(|d| div().text_sm().text_color(muted).child(markdown(rcx, "description", d))),
+        )
         .into_any_element()
 }
 

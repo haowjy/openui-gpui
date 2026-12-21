@@ -2,8 +2,9 @@
 //! `Carousel` (a row of cards that scrolls a card at a time).
 
 use gpui::{
-    AnyElement, Div, FocusHandle, InteractiveElement as _, IntoElement as _, ObjectFit, ParentElement as _,
-    SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img, px,
+    AnyElement, Div, FocusHandle, InteractiveElement as _, IntoElement as _, KeyDownEvent, ObjectFit,
+    ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, div, img,
+    prelude::FluentBuilder as _, px,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, IconName, Sizable as _, StyledExt as _,
@@ -271,21 +272,46 @@ fn preview(images: &[Picture], index: usize, state: &gpui::Entity<Gallery>, rcx:
                 .disabled(index + 1 >= images.len())
                 .on_click(select((index + 1).min(images.len() - 1))),
         );
-    let thumbs = h_flex().w_full().justify_center().gap_2().children(images.iter().enumerate().map(|(i, image)| {
-        div()
-            .id(rcx.id(&format!("thumb{i}")))
-            .size(px(56.))
-            .flex_none()
-            .rounded(radius)
-            .overflow_hidden()
-            .border_2()
-            .border_color(if i == index { ring } else { gpui::transparent_black() })
-            .cursor_pointer()
-            .on_click(select(i))
-            .child(picture(Some(&image.src), true, None, rcx).size_full())
-    }));
+    let thumbs = div().id(rcx.id("thumbs")).w_full().overflow_x_scroll().child(h_flex().mx_auto().gap_2().children(
+        images.iter().enumerate().map(|(i, image)| {
+            div()
+                .id(rcx.id(&format!("thumb{i}")))
+                .size(px(56.))
+                .flex_none()
+                .rounded(radius)
+                .overflow_hidden()
+                .border_2()
+                .border_color(if i == index { ring } else { gpui::transparent_black() })
+                .cursor_pointer()
+                .on_click(select(i))
+                .child(picture(Some(&image.src), true, None, rcx).size_full())
+        }),
+    ));
     let focus = state.read(rcx.cx).focus.clone();
-    let panel = v_flex().w(px(720.)).h(px(600.)).p_4().gap_3().child(header).child(stage).child(thumbs);
+    let count = images.len();
+    let nav_state = state.clone();
+    let panel = v_flex()
+        .w(px(720.))
+        .h(px(600.))
+        .p_4()
+        .gap_3()
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let next = match event.keystroke.key.as_str() {
+                "left" if index > 0 => Some(index - 1),
+                "right" if index + 1 < count => Some(index + 1),
+                _ => None,
+            };
+            if let Some(to) = next {
+                cx.stop_propagation();
+                nav_state.update(cx, |g, cx| {
+                    g.preview = Some(to);
+                    cx.notify();
+                });
+            }
+        })
+        .child(header)
+        .child(stage)
+        .child(thumbs);
     overlay(rcx, &focus, panel, close)
 }
 
@@ -321,15 +347,20 @@ fn carousel(el: &Element, rcx: &mut RenderCx) -> AnyElement {
                 .children(
                     content.or_else(|| (el.partial && rcx.streaming()).then(|| placeholder().into_any_element())),
                 );
-            CarouselItem::new(rcx.id(&format!("slide{i}")), i, &state).w(px(296.)).child(card)
+            CarouselItem::new(rcx.id(&format!("slide{i}")), i, &state).w(px(280.)).child(card)
         })
         .collect();
+    let (show_prev, show_next) = {
+        let s = state.read(rcx.cx);
+        (s.has_previous(), s.has_next())
+    };
     Carousel::new(rcx.id("carousel"), &state)
         .w_full()
         .child(CarouselContent::new(&state).w_full().children(items))
         // gpui-component hangs the arrows outside the frame, off the page edge when the carousel
-        // is full width; sit them over the slides' edges instead.
-        .child(CarouselPrevious::new(&state).small().right_auto().mr_0().left_2())
-        .child(CarouselNext::new(&state).small().left_auto().ml_0().right_2())
+        // is full width; sit them over the slides' edges instead, and hide when at either end or
+        // when all slides fit.
+        .when(show_prev, |c| c.child(CarouselPrevious::new(&state).small().right_auto().mr_0().left_2()))
+        .when(show_next, |c| c.child(CarouselNext::new(&state).small().left_auto().ml_0().right_2()))
         .into_any_element()
 }

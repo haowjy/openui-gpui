@@ -23,6 +23,7 @@
 
 mod components;
 mod render;
+pub mod theme;
 mod view;
 
 use std::sync::{Arc, LazyLock};

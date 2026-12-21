@@ -55,6 +55,7 @@ struct Options {
     out: PathBuf,
     font: Option<String>,
     dark: bool,
+    openui_theme: bool,
 }
 
 fn options() -> Result<Options> {
@@ -66,6 +67,7 @@ fn options() -> Result<Options> {
         out: common::repo_root().join("snapshots/out"),
         font: None,
         dark: false,
+        openui_theme: false,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -77,6 +79,7 @@ fn options() -> Result<Options> {
             "--out" => o.out = value()?.into(),
             "--font" => o.font = Some(value()?),
             "--dark" => o.dark = true,
+            "--openui-theme" => o.openui_theme = true,
             _ => o.fixtures.push(arg),
         }
     }
@@ -99,7 +102,10 @@ fn main() -> Result<()> {
         gpui_platform::current_headless_renderer()
     });
     cx.update(gpui_component::init);
-    if o.dark {
+    if o.openui_theme {
+        let mode = if o.dark { gpui_component::ThemeMode::Dark } else { gpui_component::ThemeMode::Light };
+        cx.update(|cx| openui_gpui::theme::apply_openui_theme(mode, cx));
+    } else if o.dark {
         cx.update(|cx| gpui_component::Theme::change(gpui_component::ThemeMode::Dark, None, cx));
     }
     cx.update(|cx| cx.set_http_client(Arc::new(common::UreqClient)));
@@ -146,7 +152,13 @@ fn main() -> Result<()> {
                 cx.run_until_parked();
             }
             let image = cx.capture_screenshot(window.into())?;
-            let path = o.out.join(format!("{}-{percent:03}{}.png", fixture.name, if o.dark { "-dark" } else { "" }));
+            let suffix = match (o.openui_theme, o.dark) {
+                (true, true) => "-openui-dark",
+                (true, false) => "-openui",
+                (false, true) => "-dark",
+                (false, false) => "",
+            };
+            let path = o.out.join(format!("{}-{percent:03}{suffix}.png", fixture.name));
             image.save(&path)?;
             println!("{}", path.display());
             if complete {

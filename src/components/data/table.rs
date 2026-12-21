@@ -60,6 +60,9 @@ fn columns(el: &Element) -> Vec<Column<'_>> {
                 .map(|v| match v {
                     // A component (a tag, a button) is about this wide.
                     Value::Element(_) => 10,
+                    Value::List(items) if items.iter().any(|i| matches!(i, Value::Element(_))) => {
+                        (items.len() * 10).min(48)
+                    }
                     v => js::to_string(v).chars().count(),
                 })
                 .chain([label.chars().count()])
@@ -114,7 +117,7 @@ fn table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         body_rows.push(TableRow::new().when(row % 2 == 1, |r| r.bg(even)).children(cells));
     }
     if loading {
-        for _ in 0..3 {
+        for _ in 0..5 {
             let cells = columns.iter().map(|c| {
                 TableCell::new()
                     .min_w(px(MIN_COLUMN_WIDTH))
@@ -175,7 +178,7 @@ fn table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     v_flex().w_full().gap_2().child(frame).children(pager).into_any_element()
 }
 
-/// Row `row` of column `c`: a component as itself, anything else as text.
+/// Row `row` of column `c`: a component (or list of components) as itself, anything else as text.
 fn cell(c: &Column, row: usize, rcx: &mut RenderCx) -> TableCell {
     let cell = TableCell::new()
         .min_w(px(MIN_COLUMN_WIDTH))
@@ -188,8 +191,58 @@ fn cell(c: &Column, row: usize, rcx: &mut RenderCx) -> TableCell {
                 rcx.enter(c.el, &format!("columns.{}", c.index), |rcx| rcx.render(child, &format!("data.{row}")));
             cell.child(child)
         }
+        Some(Value::List(items)) if items.iter().any(|i| matches!(i, Value::Element(_) | Value::Pending)) => {
+            let children: Vec<AnyElement> = rcx.enter(c.el, &format!("columns.{}", c.index), |rcx| {
+                items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, item)| match item {
+                        Value::Element(child) => Some(rcx.render(child, &format!("data.{row}.{i}"))),
+                        Value::Pending if rcx.streaming() => Some(placeholder().into_any_element()),
+                        v if !v.is_null() && !matches!(v, Value::Pending) => {
+                            Some(div().truncate().child(js::to_string(v)).into_any_element())
+                        }
+                        _ => None,
+                    })
+                    .collect()
+            });
+            cell.child(h_flex().gap_1().flex_wrap().children(children))
+        }
         Some(Value::Pending) if rcx.streaming() => cell.child(placeholder()),
         Some(v) if !v.is_null() => cell.child(div().truncate().child(js::to_string(v))),
         _ => cell,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use openui_gpui_lang::Map;
+
+    use super::*;
+
+    fn element(name: &str, props: Map) -> Element {
+        Element { name: name.into(), props, partial: false, statement: None, dynamic: false }
+    }
+
+    #[test]
+    fn list_of_elements_cell_estimates_width_from_elements() {
+        let tag = |text: &str| {
+            let mut m = Map::new();
+            m.insert("text".into(), Value::Str(text.into()));
+            Value::Element(Arc::new(element("Tag", m)))
+        };
+        let mut col_props = Map::new();
+        col_props.insert("label".into(), Value::Str("Tags".into()));
+        col_props.insert("data".into(), Value::List(vec![Value::List(vec![tag("Rust"), tag("GPUI"), tag("UI")])]));
+        let mut table_props = Map::new();
+        table_props.insert("columns".into(), Value::List(vec![Value::Element(Arc::new(element("Col", col_props)))]));
+        let table = element("Table", table_props);
+
+        let cols = columns(&table);
+        assert_eq!(cols.len(), 1);
+        // 3 element tags * 10 chars = 30 -> 30 * 8 + 24 = 264px (not 4-char label width).
+        assert_eq!(cols[0].basis, px(30. * 8. + 24.));
     }
 }
