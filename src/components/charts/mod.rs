@@ -15,11 +15,50 @@ mod proportion;
 mod radar;
 mod scatter;
 
-use gpui::{AnyElement, Hsla, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px, relative, rgb};
+use std::{cell::Cell, collections::HashSet, rc::Rc};
+
+use gpui::{
+    AnyElement, Bounds, Entity, FontWeight, Hsla, InteractiveElement as _, IntoElement as _, ParentElement as _,
+    Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px, relative,
+    rgb,
+};
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
 use openui_gpui_lang::{Value, js};
 
 use crate::render::{Props, Registry, RenderCx};
+
+/// Per-chart interactive state: toggled-off legend indices, current hover target, and the last
+/// painted plot bounds used by mouse-move hit-testing.
+#[derive(Default)]
+pub(super) struct ChartState {
+    pub hidden: HashSet<usize>,
+    pub hovered: Option<usize>,
+    pub hovered_sub: Option<usize>,
+    pub bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+impl ChartState {
+    /// Toggle visibility of `index` among `total` items, keeping at least one item visible.
+    pub fn toggle_hidden(&mut self, index: usize, total: usize) {
+        if !self.hidden.remove(&index) && total > 1 && self.hidden.len() + 1 < total {
+            self.hidden.insert(index);
+        }
+    }
+
+    /// Update the hover target, returning `true` only when it actually changed.
+    pub fn set_hover(&mut self, hovered: Option<usize>, sub: Option<usize>) -> bool {
+        if self.hovered == hovered && self.hovered_sub == sub {
+            return false;
+        }
+        self.hovered = hovered;
+        self.hovered_sub = sub;
+        true
+    }
+}
+
+pub(super) fn use_chart_state(rcx: &mut RenderCx) -> Entity<ChartState> {
+    rcx.use_state(|_, _| ChartState::default())
+}
 
 pub(crate) fn register(registry: &mut Registry) {
     cartesian::register(registry);
@@ -158,35 +197,55 @@ impl Slices {
         Slices(slices)
     }
 
-    /// The total of the positive values drawn.
-    pub fn total(&self) -> f64 {
-        self.0.iter().filter_map(|(_, v)| v.filter(|v| *v > 0.)).sum()
+    /// The total of the positive visible values drawn.
+    pub fn total_visible(&self, hidden: &HashSet<usize>) -> f64 {
+        self.0
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !hidden.contains(i))
+            .filter_map(|(_, (_, v))| v.filter(|v| *v > 0.))
+            .sum()
     }
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    /// Legend rows: colour, label, and the value, with its share of the total if `shares`.
-    pub fn legend(&self, shares: bool, rcx: &RenderCx) -> AnyElement {
-        let total = self.total();
+    /// Clickable legend rows: colour, label, and the value, with its share of the visible total
+    /// when `shares` is true. Clicking toggles the slice on/off.
+    pub fn legend(&self, shares: bool, state: &Entity<ChartState>, rcx: &RenderCx) -> AnyElement {
+        let hidden = state.read(rcx.cx).hidden.clone();
+        let total = self.total_visible(&hidden);
+        let count = self.0.len();
         let muted = rcx.cx.theme().muted_foreground;
         v_flex()
             .gap_1p5()
-            .min_w(px(140.))
+            .min_w(px(156.))
             .children(self.0.iter().enumerate().map(|(i, (name, value))| {
+                let is_hidden = hidden.contains(&i);
                 let figure = match value {
-                    Some(v) if shares && total > 0. => {
+                    Some(v) if shares && total > 0. && !is_hidden => {
                         format!("{} · {:.0}%", format_value(*v), v.max(0.) / total * 100.)
                     }
+                    Some(v) if shares && is_hidden => format_value(*v),
                     Some(v) => format_value(*v),
                     None => "…".into(),
                 };
+                let state = state.clone();
                 h_flex()
+                    .id(rcx.id(&format!("legend.{i}")))
                     .gap_2()
                     .text_sm()
+                    .cursor_pointer()
+                    .when(is_hidden, |d| d.opacity(0.35))
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |s, cx| {
+                            s.toggle_hidden(i, count);
+                            cx.notify();
+                        });
+                    })
                     .child(swatch(series_color(i, rcx.cx)))
-                    .child(div().flex_1().truncate().child(name.clone()))
+                    .child(div().flex_1().truncate().when(is_hidden, |d| d.line_through()).child(name.clone()))
                     .child(div().text_color(muted).child(figure))
             }))
             .into_any_element()
@@ -205,17 +264,50 @@ pub(super) fn series_color(i: usize, cx: &gpui::App) -> Hsla {
     rgb(ramp[i % ramp.len()]).into()
 }
 
-/// A number for an axis tick or a legend: compact past a thousand (`12.5k`, `3M`).
+/// A number for an axis tick or a legend: compact past ten thousand (`12.5K`, `3M`, `2.1B`, `1.5T`).
 pub(super) fn format_value(v: f64) -> String {
     let a = v.abs();
     let (scaled, suffix) = match a {
+        a if a >= 1e12 => (v / 1e12, "T"),
         a if a >= 1e9 => (v / 1e9, "B"),
         a if a >= 1e6 => (v / 1e6, "M"),
-        a if a >= 1e4 => (v / 1e3, "k"),
+        a if a >= 1e4 => (v / 1e3, "K"),
         _ => (v, ""),
     };
     let rounded = (scaled * 100.).round() / 100.;
     format!("{}{suffix}", js::number_to_string(rounded))
+}
+
+/// A number for a tooltip: thousands separators below `100,000` (`1,240`, `38,400.5`), compact
+/// (`K`/`M`/`B`/`T`) above.
+pub(super) fn format_tooltip_value(v: f64) -> String {
+    if !v.is_finite() {
+        return "—".into();
+    }
+    if v.abs() >= 100_000. {
+        return format_value(v);
+    }
+    let rounded = (v * 100.).round() / 100.;
+    let raw = js::number_to_string(rounded);
+    let (sign, rest) = match raw.strip_prefix('-') {
+        Some(r) => ("-", r),
+        None => ("", raw.as_str()),
+    };
+    let (int_part, frac_part) = match rest.split_once('.') {
+        Some((i, f)) => (i, Some(f)),
+        None => (rest, None),
+    };
+    let mut with_commas = String::with_capacity(int_part.len() + int_part.len() / 3);
+    for (idx, ch) in int_part.chars().enumerate() {
+        if idx > 0 && (int_part.len() - idx) % 3 == 0 {
+            with_commas.push(',');
+        }
+        with_commas.push(ch);
+    }
+    match frac_part {
+        Some(f) => format!("{sign}{with_commas}.{f}"),
+        None => format!("{sign}{with_commas}"),
+    }
 }
 
 /// A linear value axis with "nice" ticks (1, 2 or 5 × 10ⁿ) spanning the data. The domain is the
@@ -258,6 +350,19 @@ impl Axis {
         Axis::new(lo, hi, count)
     }
 
+    /// An axis fitted to the actual `[lo, hi]` data domain (without clamping to zero), adding a
+    /// small symmetric padding when `lo == hi` — matching `d3.scaleLinear().domain([min, max]).nice()`.
+    pub fn from_domain(lo: f64, hi: f64, count: usize) -> Axis {
+        if !lo.is_finite() || !hi.is_finite() {
+            return Axis::new(0., 1., count);
+        }
+        if (hi - lo).abs() <= f64::EPSILON {
+            let pad = if lo == 0. { 1. } else { lo.abs() * 0.1 };
+            return Axis::new(lo - pad, hi + pad, count);
+        }
+        Axis::new(lo.min(hi), lo.max(hi), count)
+    }
+
     pub fn lo(&self) -> f64 {
         self.ticks.first().copied().unwrap_or(0.)
     }
@@ -282,9 +387,11 @@ impl Axis {
 /// Text and line colours shared by every chart.
 #[derive(Clone, Copy)]
 pub(super) struct Ink {
+    pub foreground: Hsla,
     pub muted: Hsla,
     pub grid: Hsla,
     pub surface: Hsla,
+    pub popover: Hsla,
     /// The unfilled part of a radial ring or a stacked bar.
     pub track: Hsla,
 }
@@ -292,7 +399,14 @@ pub(super) struct Ink {
 impl Ink {
     pub fn of(cx: &gpui::App) -> Ink {
         let theme = cx.theme();
-        Ink { muted: theme.muted_foreground, grid: theme.border, surface: theme.background, track: theme.muted }
+        Ink {
+            foreground: theme.foreground,
+            muted: theme.muted_foreground,
+            grid: theme.border,
+            surface: theme.background,
+            popover: theme.popover,
+            track: theme.muted,
+        }
     }
 }
 
@@ -312,9 +426,20 @@ pub(super) fn swatch(color: Hsla) -> gpui::Div {
     div().size(px(10.)).flex_none().rounded(px(3.)).bg(color)
 }
 
-/// The legend under a chart with more than one series: identity is never colour alone.
-pub(super) fn legend(items: &[(SharedString, Hsla)], ink: Ink) -> Option<AnyElement> {
-    (items.len() > 1).then(|| {
+/// Interactive legend under a chart: shown even for single-series charts, with each item
+/// clickable to toggle visibility on/off.
+pub(super) fn legend(
+    items: &[(SharedString, Hsla)],
+    state: &Entity<ChartState>,
+    rcx: &RenderCx,
+    ink: Ink,
+) -> Option<AnyElement> {
+    if items.is_empty() {
+        return None;
+    }
+    let hidden = state.read(rcx.cx).hidden.clone();
+    let total = items.len();
+    Some(
         h_flex()
             .w_full()
             .flex_wrap()
@@ -323,9 +448,63 @@ pub(super) fn legend(items: &[(SharedString, Hsla)], ink: Ink) -> Option<AnyElem
             .gap_y_1()
             .text_xs()
             .text_color(ink.muted)
-            .children(items.iter().map(|(name, color)| h_flex().gap_1p5().child(swatch(*color)).child(name.clone())))
-            .into_any_element()
-    })
+            .children(items.iter().enumerate().map(|(i, (name, color))| {
+                let is_hidden = hidden.contains(&i);
+                let state = state.clone();
+                h_flex()
+                    .id(rcx.id(&format!("legend.{i}")))
+                    .gap_1p5()
+                    .cursor_pointer()
+                    .when(is_hidden, |d| d.opacity(0.35))
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |s, cx| {
+                            s.toggle_hidden(i, total);
+                            cx.notify();
+                        });
+                    })
+                    .child(swatch(*color))
+                    .child(div().when(is_hidden, |d| d.line_through()).child(name.clone()))
+            }))
+            .into_any_element(),
+    )
+}
+
+/// One row inside a floating chart tooltip.
+pub(super) struct TooltipRow {
+    pub color: Option<Hsla>,
+    pub label: SharedString,
+    pub value: SharedString,
+}
+
+/// A themed floating tooltip card rendered over a chart plot on hover.
+pub(super) fn floating_tooltip(title: Option<SharedString>, rows: Vec<TooltipRow>, ink: Ink) -> gpui::Div {
+    v_flex()
+        .gap_1()
+        .min_w(px(120.))
+        .max_w(px(240.))
+        .px_2p5()
+        .py_1p5()
+        .rounded_md()
+        .bg(ink.popover)
+        .border_1()
+        .border_color(ink.grid)
+        .shadow_md()
+        .text_xs()
+        .text_color(ink.foreground)
+        .children(title.filter(|t| !t.is_empty()).map(|t| div().font_weight(FontWeight::SEMIBOLD).truncate().child(t)))
+        .children(rows.into_iter().map(|row| {
+            h_flex()
+                .justify_between()
+                .gap_3()
+                .child(
+                    h_flex()
+                        .gap_1p5()
+                        .min_w_0()
+                        .children(row.color.map(swatch))
+                        .child(div().text_color(ink.muted).truncate().child(row.label)),
+                )
+                .child(div().flex_none().font_weight(FontWeight::MEDIUM).child(row.value))
+        }))
 }
 
 /// The plot height a chart's `height` prop asks for, within reason.
@@ -383,7 +562,7 @@ pub(super) struct Frame {
     pub x_grid: bool,
     pub x_title: Option<SharedString>,
     pub y_title: Option<SharedString>,
-    pub legend: Vec<(SharedString, Hsla)>,
+    pub legend: Option<AnyElement>,
 }
 
 impl Frame {
@@ -442,7 +621,7 @@ impl Frame {
                 })),
             ))
             .children(self.x_title.map(|t| div().w_full().pl(y_width).text_center().child(t)))
-            .children(legend(&self.legend, ink).map(|l| div().pt_2().child(l)))
+            .children(self.legend.map(|l| div().pt_2().child(l)))
             .into_any_element()
     }
 }
