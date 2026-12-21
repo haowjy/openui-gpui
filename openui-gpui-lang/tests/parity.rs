@@ -110,7 +110,7 @@ btn = Button("Save", @Run(save))"#;
     let id = fs[0].0;
 
     rt.deliver(id, Err(ToolError::Failed("permission denied".into())), 100);
-    let (_, problems) = rt.tree_and_problems();
+    let (_, problems) = rt.tree();
     assert!(problems.iter().any(|p| p.source == Source::Mutation && p.message == "permission denied"), "{problems:?}");
 
     // Re-running clears the problem immediately while loading and stays clear on success.

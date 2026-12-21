@@ -122,7 +122,7 @@ fn same_value(a: &Value, b: &Value) -> bool {
 
 impl Drawn {
     fn of(runtime: &Runtime, streaming: bool) -> Drawn {
-        let (tree, problems) = runtime.tree_and_problems();
+        let (tree, problems) = runtime.tree();
         let parsed = runtime.parsed();
         Drawn {
             tree,

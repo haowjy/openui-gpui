@@ -676,25 +676,14 @@ impl Runtime {
         out
     }
 
-    /// The tree to draw, worked out with the current state and results.
+    /// The tree to draw, worked out with the current state and results, and every problem: the
+    /// parser's, the evaluation's, and failed fetches and mutations.
     pub fn tree(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
         let host = Page(self);
         let ev = Eval::new(&self.lib, &host);
         let tree = ev.root(&self.parsed);
-        let problems = ev.problems.into_inner();
-        (tree, problems)
-    }
-
-    /// Every problem: the parser's, the runtime's, and failed fetches.
-    pub fn problems(&self) -> Vec<Problem> {
-        self.tree_and_problems().1
-    }
-
-    /// The tree to draw and every problem, from one evaluation.
-    pub fn tree_and_problems(&self) -> (Option<Arc<Element>>, Vec<Problem>) {
-        let (tree, runtime) = self.tree();
         let mut out = self.parsed.errors.clone();
-        out.extend(runtime);
+        out.extend(ev.problems.into_inner());
         out.extend(self.queries.keys().filter_map(|id| {
             let mut p = self.entry(id)?.error.clone()?;
             p.statement_id = Some(id.clone());
@@ -705,6 +694,11 @@ impl Runtime {
             _ => None,
         }));
         (tree, out)
+    }
+
+    /// Every problem [`tree`](Self::tree) reports.
+    pub fn problems(&self) -> Vec<Problem> {
+        self.tree().1
     }
 
     /// A query is fetching (or waiting on one that is), and whether its last fetch failed.

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use openui_gpui_lang::library::Library;
 use openui_gpui_lang::message::KeptState;
+use openui_gpui_lang::problem::Source;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, SavedRead, ToolError};
 use openui_gpui_lang::value::{Map, Value};
 use openui_gpui_lang::{Stream, parse};
@@ -19,7 +20,8 @@ fn library() -> Library {
 
 fn stat(rt: &Runtime) -> Value {
     let (tree, problems) = rt.tree();
-    assert!(problems.is_empty(), "{problems:?}");
+    // Failed fetches are some tests' subject; anything else is a broken program.
+    assert!(problems.iter().all(|p| p.source == Source::Query), "{problems:?}");
     let tree = tree.unwrap();
     let Value::List(children) = &tree.props["children"] else { panic!() };
     let Value::Element(stat) = &children[0] else { panic!() };

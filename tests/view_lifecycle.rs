@@ -175,7 +175,7 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
     cx.run_until_parked();
 
     let text_val = cx.update(|cx| {
-        let (tree, problems) = view.read(cx).runtime().tree_and_problems();
+        let (tree, problems) = view.read(cx).runtime().tree();
         assert!(problems.is_empty(), "{problems:?}");
         let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
         let Value::Element(t) = &children[0] else { panic!() };
@@ -191,7 +191,7 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
         });
     });
     let text_val2 = cx.update(|cx| {
-        let (tree, problems) = view.read(cx).runtime().tree_and_problems();
+        let (tree, problems) = view.read(cx).runtime().tree();
         assert!(problems.is_empty(), "{problems:?}");
         let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
         let Value::Element(t) = &children[0] else { panic!() };

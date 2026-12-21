@@ -86,7 +86,7 @@ fn library_functions_run_from_their_definition_and_report_errors() {
         parse(r#"root = Stack([Metric("Doubled", @Double(21)), Metric("Broken", @Fail())])"#, &lib),
         Reply::Ended,
     );
-    let (tree, problems) = rt.tree_and_problems();
+    let (tree, problems) = rt.tree();
     let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
     let values: Vec<_> = children
         .iter()
