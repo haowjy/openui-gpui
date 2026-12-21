@@ -2,7 +2,6 @@
 //! runtime, re-parses on every chunk, carries out what the runtime asks (fetch, wake, emit,
 //! redraw) and renders the evaluated tree through the [`Registry`].
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +9,7 @@ use std::time::{Duration, Instant};
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
 use openui_gpui_lang::message;
-use openui_gpui_lang::runtime::{Effect, Event, LibFn, Reply, Runtime, SavedRead, ToolError};
+use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, SavedRead, ToolError};
 use openui_gpui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
 
 use crate::components::forms::Passwords;
@@ -38,7 +37,6 @@ pub struct OpenUiView {
     library: Arc<Library>,
     registry: Rc<Registry>,
     tools: Option<Rc<dyn Tools>>,
-    functions: HashMap<String, LibFn>,
     on_state_change: Option<StateChangeCallback>,
     on_error: Option<ErrorCallback>,
     last_changed_state: Map,
@@ -146,7 +144,6 @@ impl OpenUiView {
             library,
             registry: Rc::new(registry),
             tools: None,
-            functions: HashMap::new(),
             on_state_change: None,
             on_error: None,
             last_changed_state: Map::new(),
@@ -166,28 +163,6 @@ impl OpenUiView {
     pub fn with_tools(mut self, tools: impl Tools + 'static) -> OpenUiView {
         self.tools = Some(Rc::new(tools));
         self
-    }
-
-    /// Registers a custom library function (`@Name(...)`), preserved across [`reset`](Self::reset).
-    pub fn with_function(
-        mut self,
-        name: impl Into<String>,
-        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
-    ) -> OpenUiView {
-        self.register_function(name, f);
-        self
-    }
-
-    /// Registers or replaces a custom library function (`@Name(...)`).
-    pub fn register_function(
-        &mut self,
-        name: impl Into<String>,
-        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
-    ) {
-        let name = name.into();
-        let func: LibFn = Arc::new(f);
-        self.functions.insert(name.clone(), func.clone());
-        self.runtime.register_function_arc(name, func);
     }
 
     /// Hydrates initial persisted state before any reply is loaded (skips firing `on_state_change`).
@@ -373,11 +348,7 @@ impl OpenUiView {
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.stream = Stream::new();
-        let mut runtime = Runtime::new(self.library.clone());
-        for (name, func) in &self.functions {
-            runtime.register_function_arc(name.clone(), func.clone());
-        }
-        self.runtime = runtime;
+        self.runtime = Runtime::new(self.library.clone());
         self.last_changed_state = Map::new();
         self.raw_framed = None;
         self.framed_context_applied = false;

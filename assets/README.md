@@ -11,3 +11,8 @@
 Generated from `@openuidev/react-ui` **0.20.3** (with `@openuidev/react-lang` and
 `@openuidev/lang-core` 1.3.0) by `scripts/library-spec/gen.mjs`. The packages are MIT, Copyright Thesys Inc.; their licence is
 `LICENSE-openui`.
+
+`openui_gpui_lang`'s own generator (`Library::prompt`, `Library::gateway_config`) reproduces both
+prompt files byte for byte from `openui-library.json`; tests in `src/lib.rs` pin that. After
+regenerating, port any change in `@openuidev/lang-core`'s `parser/prompt.ts` or built-in step
+descriptions to `openui-gpui-lang/src/prompt.rs` until they pass.

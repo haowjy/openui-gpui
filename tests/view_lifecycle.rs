@@ -146,16 +146,14 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
             .component_with("Stack", |c| c.required_param("children", json!({ "type": "array" })))
             .component_with("TextContent", |c| c.required_param("text", json!({ "type": "string" })))
             .function("Shout", |f| {
-                f.required_param("s", json!({ "type": "string" })).returns(json!({ "type": "string" }))
+                f.required_param("s", json!({ "type": "string" }))
+                    .returns(json!({ "type": "string" }))
+                    .run(|args| Ok(Value::Str(args.get("s").and_then(Value::as_str).unwrap_or("").to_uppercase())))
             })
             .build(),
     );
 
-    let view = cx.new(|_| {
-        OpenUiView::with_library(lib.clone(), Registry::standard()).with_function("Shout", |args| {
-            Ok(Value::Str(args.get("s").and_then(Value::as_str).unwrap_or("").to_uppercase()))
-        })
-    });
+    let view = cx.new(|_| OpenUiView::with_library(lib.clone(), Registry::standard()));
 
     // Stream a framed message split across chunks, including context state and end marker.
     let chunks = [

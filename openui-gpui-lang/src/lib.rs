@@ -42,6 +42,6 @@ pub use library::{CallBuilder, ComponentBuilder, ComponentGroup, Library, Librar
 pub use merge::{merge, merge_with_root};
 pub use parse::{Parsed, parse};
 pub use problem::Problem;
-pub use prompt::{PromptOptions, ToolSpec, generate_system_prompt};
+pub use prompt::{PromptOptions, ToolSpec};
 pub use stream::Stream;
 pub use value::{Binding, Element, Map, Node, Plan, Step, Value};

@@ -14,9 +14,6 @@ use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
 use crate::value::{Binding, Element, Map, Plan, Step, Value};
 
-/// A custom library function registered with [`Runtime`] (`@MyFunc(...)`).
-pub type LibFn = Arc<dyn Fn(&Map) -> Result<Value, String> + Send + Sync>;
-
 /// What the host does next.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
@@ -182,7 +179,6 @@ pub struct Runtime {
     cache: HashMap<String, Entry>,
     mutations: IndexMap<String, MutationStatus>,
     saved: IndexMap<String, SavedRead>,
-    functions: HashMap<String, LibFn>,
     reply: Reply,
     next_id: u64,
     waiting: HashMap<u64, Waiting>,
@@ -201,37 +197,12 @@ impl Runtime {
             cache: HashMap::new(),
             mutations: IndexMap::new(),
             saved: IndexMap::new(),
-            functions: HashMap::new(),
             reply: Reply::Streaming,
             next_id: 0,
             waiting: HashMap::new(),
             min_refresh_ms: 0,
             now_ms: 0,
         }
-    }
-
-    /// Registers a custom library function (`@Name(...)`) on this runtime.
-    pub fn with_function(
-        mut self,
-        name: impl Into<String>,
-        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
-    ) -> Self {
-        self.register_function(name, f);
-        self
-    }
-
-    /// Registers or replaces a custom library function (`@Name(...)`).
-    pub fn register_function(
-        &mut self,
-        name: impl Into<String>,
-        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
-    ) {
-        self.functions.insert(name.into(), Arc::new(f));
-    }
-
-    /// Registers a pre-wrapped custom library function (`@Name(...)`).
-    pub fn register_function_arc(&mut self, name: impl Into<String>, f: LibFn) {
-        self.functions.insert(name.into(), f);
     }
 
     pub fn library(&self) -> &Library {
@@ -809,8 +780,8 @@ impl Host for Page<'_> {
     }
 
     fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
-        match self.0.functions.get(name) {
-            Some(f) => f(args),
+        match self.0.lib.call(name).and_then(|c| c.run.as_ref()) {
+            Some(run) => run(args),
             None => Err(format!("no implementation of @{name}")),
         }
     }

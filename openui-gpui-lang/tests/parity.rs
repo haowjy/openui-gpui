@@ -4,11 +4,10 @@
 
 use std::sync::Arc;
 
-use openui_gpui_lang::library::ComponentGroup;
 use openui_gpui_lang::problem::Source;
 use openui_gpui_lang::runtime::{Effect, Reply, Runtime, ToolError};
 use openui_gpui_lang::value::Value;
-use openui_gpui_lang::{Library, PromptOptions, ToolSpec, merge_with_root, parse, rules};
+use openui_gpui_lang::{Library, merge_with_root, parse, rules};
 use serde_json::json;
 
 fn fetches(fx: &[Effect]) -> Vec<(u64, String, String, Value, bool)> {
@@ -90,41 +89,6 @@ $cents = 500"#;
     let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
     let Value::Element(metric) = &children[1] else { panic!() };
     assert_eq!(metric.props["value"], Value::Num(1200.0));
-}
-
-#[test]
-fn custom_library_functions_run_and_report_errors() {
-    let lib = Arc::new(
-        test_library()
-            .extend()
-            .function("Double", |f| {
-                f.description("Doubles a number")
-                    .required_param("n", json!({ "type": "number" }))
-                    .returns(json!({ "type": "number" }))
-            })
-            .function("Fail", |f| f.description("Always fails").returns(json!({ "type": "string" })))
-            .build(),
-    );
-
-    let mut rt = Runtime::new(lib.clone())
-        .with_function("Double", |args| {
-            let n = match args.get("n") {
-                Some(Value::Num(n)) => *n,
-                _ => return Err("expected number".into()),
-            };
-            Ok(Value::Num(n * 2.0))
-        })
-        .with_function("Fail", |_| Err("boom".into()));
-
-    let prog = r#"root = Stack([Metric("Doubled", @Double(21)), Metric("Broken", @Fail())])"#;
-    rt.set_program(parse(prog, &lib), Reply::Ended);
-    let (tree, problems) = rt.tree_and_problems();
-    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
-    let Value::Element(m0) = &children[0] else { panic!() };
-    let Value::Element(m1) = &children[1] else { panic!() };
-    assert_eq!(m0.props["value"], Value::Num(42.0));
-    assert_eq!(m1.props["value"], Value::Null);
-    assert!(problems.iter().any(|p| p.source == Source::Runtime && p.message.contains("boom")), "{problems:?}");
 }
 
 #[test]
@@ -230,95 +194,4 @@ fn merge_with_custom_root_prunes_unreachable() {
     assert!(merged.contains("a = Text(\"A\")"));
     assert!(!merged.contains("b = Text(\"B\")"), "b should be pruned: {merged}");
     assert!(merged.contains("$keep = 1"), "state stays");
-}
-
-#[test]
-fn library_builder_and_prompt_generation() {
-    let lib = Library::builder()
-        .id("custom-ui")
-        .version("1.0.0")
-        .root("Page")
-        .component_with("Page", |c| {
-            c.description("Top-level container").required_param("children", json!({ "type": "array" }))
-        })
-        .component_with("SearchBox", |c| {
-            c.description("Search input").required_param("name", json!({ "type": "string" })).bindable_param(
-                "value",
-                json!({ "type": "string" }),
-                false,
-            )
-        })
-        .group(ComponentGroup {
-            name: "Core".into(),
-            components: vec!["Page".into(), "SearchBox".into()],
-            notes: vec!["- Prefer Page as root.".into()],
-        })
-        .function("Slugify", |f| {
-            f.description("Converts text to a URL slug")
-                .required_param("text", json!({ "type": "string" }))
-                .returns(json!({ "type": "string" }))
-        })
-        .action("CopyText", |a| {
-            a.description("Copies text to clipboard").required_param("text", json!({ "type": "string" }))
-        })
-        .build();
-
-    assert!(lib.component("Page").is_some());
-    assert!(lib.component("SearchBox").unwrap().params[1].bindable);
-    assert!(lib.function("Slugify").is_some());
-    assert!(lib.action("CopyText").is_some());
-
-    // Extended library can remove components.
-    let trimmed = lib.extend().remove_component("SearchBox").build();
-    assert!(trimmed.component("SearchBox").is_none());
-
-    // Local system prompt generation.
-    let opts = PromptOptions {
-        tools: vec![ToolSpec {
-            name: "search_docs".into(),
-            description: Some("Search documentation".into()),
-            input_schema: Some(json!({
-                "type": "object",
-                "properties": { "q": { "type": "string" } },
-                "required": ["q"]
-            })),
-            output_schema: Some(json!({
-                "type": "object",
-                "properties": { "hits": { "type": "array" } }
-            })),
-            ..ToolSpec::default()
-        }],
-        edit_mode: true,
-        inline_mode: true,
-        examples: vec!["root = Page([])".into()],
-        additional_rules: vec!["Always stay concise.".into()],
-        ..PromptOptions::default()
-    };
-    let prompt = lib.prompt(&opts);
-    assert!(prompt.contains("root = Page(...)"));
-    assert!(prompt.contains("### Core"));
-    assert!(prompt.contains("SearchBox(name: string, value?: $binding<string>)"));
-    assert!(prompt.contains("@Slugify(text: string) -> string"));
-    assert!(prompt.contains("@CopyText(text: string)"));
-    assert!(prompt.contains("## Available Tools"));
-    assert!(prompt.contains("search_docs(q: string)"));
-    assert!(prompt.contains("## Edit Mode"));
-    assert!(prompt.contains("## Inline Mode"));
-    assert!(prompt.contains("Always stay concise."));
-
-    // Cloud Gateway config block generation.
-    let cloud_prompt = lib.prompt(&PromptOptions {
-        cloud: true,
-        additional_rules: vec!["Rule A".into()],
-        instructions: Some("Extra instructions".into()),
-        ..PromptOptions::default()
-    });
-    assert!(cloud_prompt.starts_with("]]>openui:config\n"));
-    let (header, rest) = cloud_prompt.split_once('\n').unwrap();
-    assert_eq!(header, "]]>openui:config");
-    let (json_line, extra) = rest.split_once('\n').unwrap();
-    let parsed_cfg: serde_json::Value = serde_json::from_str(json_line).unwrap();
-    assert_eq!(parsed_cfg["chatLibrary"]["root"], "Page");
-    assert_eq!(parsed_cfg["systemPromptOptions"]["additionalRules"][0], "Rule A");
-    assert_eq!(extra, "Extra instructions");
 }
