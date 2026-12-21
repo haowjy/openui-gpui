@@ -4,11 +4,11 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, IntoElement as _, SharedString, Styled as _,
     Subscription, Window, prelude::FluentBuilder as _,
 };
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{Input, InputContentType, InputEvent, InputState, Textarea, TextareaState};
 use openui_gpui_lang::runtime::{Event, Runtime};
 use openui_gpui_lang::{Element, Value, js};
 
-use super::{Field, current_value};
+use super::{Field, current_value, form_name};
 use crate::render::{Props, Registry, RenderCx};
 
 pub(super) fn register(registry: &mut Registry) {
@@ -28,9 +28,45 @@ trait Widget: EventEmitter<InputEvent> + Sized + 'static {
     fn reshape(&mut self, shape: Self::Shape, window: &mut Window, cx: &mut Context<Self>);
 }
 
+/// The `type` of an `Input`: drives masking, numeric filtering, and semantic content type.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum InputKind {
+    Text,
+    Password,
+    Number,
+    Email,
+    Url,
+}
+
+impl InputKind {
+    fn of(el: &Element) -> InputKind {
+        match Props::of(el).str("type") {
+            Some("password") => InputKind::Password,
+            Some("number") => InputKind::Number,
+            Some("email") => InputKind::Email,
+            Some("url") => InputKind::Url,
+            _ => InputKind::Text,
+        }
+    }
+}
+
+/// Accepts partial or complete numeric entry: empty, optional leading `-`, ASCII digits, and at
+/// most one `.`.
+fn is_numeric_input(s: &str) -> bool {
+    let s = s.strip_prefix('-').unwrap_or(s);
+    let mut dot = false;
+    for b in s.bytes() {
+        match b {
+            b'0'..=b'9' => {}
+            b'.' if !dot => dot = true,
+            _ => return false,
+        }
+    }
+    true
+}
+
 impl Widget for InputState {
-    /// Masked as a password.
-    type Shape = bool;
+    type Shape = InputKind;
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         InputState::new(window, cx)
     }
@@ -43,12 +79,17 @@ impl Widget for InputState {
     fn set_placeholder(&mut self, placeholder: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         self.set_placeholder(placeholder, window, cx);
     }
-    fn reshape(&mut self, password: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.set_masked(password, window, cx);
+    fn reshape(&mut self, kind: InputKind, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_masked(kind == InputKind::Password, window, cx);
+        if kind == InputKind::Number {
+            self.set_validator(|text, _| is_numeric_input(text), cx);
+        } else {
+            self.set_validator(|_, _| true, cx);
+        }
     }
 }
 
-/// The most lines a `TextArea` grows to before it scrolls.
+/// The most lines a `TextArea` auto-grows to before it scrolls (unless `rows` is larger).
 const MAX_ROWS: usize = 12;
 
 impl Widget for TextareaState {
@@ -67,7 +108,7 @@ impl Widget for TextareaState {
         self.set_placeholder(placeholder, window, cx);
     }
     fn reshape(&mut self, rows: usize, _: &mut Window, cx: &mut Context<Self>) {
-        self.set_auto_grow(rows, MAX_ROWS, cx);
+        self.set_auto_grow(rows, rows.max(MAX_ROWS), cx);
     }
 }
 
@@ -146,11 +187,18 @@ impl<W: Widget> TextField<W> {
 /// The widget for a text control, synced with this render.
 fn text_field<W: Widget>(el: &Element, component: &'static str, shape: W::Shape, rcx: &mut RenderCx) -> Entity<W> {
     let field = Field::of(el, component, rcx);
-    let value = match current_value(el, rcx.runtime(), rcx.form()) {
+    let raw = current_value(el, rcx.runtime(), form_name(rcx));
+    let value = match &raw {
         Value::Null => SharedString::default(),
-        Value::Str(s) => s.into(),
-        v => js::to_string(&v).into(),
+        Value::Str(s) => s.clone().into(),
+        v => js::to_string(v).into(),
     };
+    if let Some(field) = &field
+        && !raw.is_null()
+        && !value.is_empty()
+    {
+        field.hydrate(Value::Str(value.to_string()), rcx);
+    }
     let placeholder = Props::of(el).text("placeholder").unwrap_or_default();
     let state = rcx.use_state(TextField::<W>::new);
     let window = &mut *rcx.window;
@@ -165,14 +213,18 @@ fn is_password(el: &Element) -> bool {
 }
 
 fn input(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    let password = is_password(el);
-    let input = text_field::<InputState>(el, "Input", password, rcx);
-    Input::new(&input).when(password, |i| i.mask_toggle()).into_any_element()
+    let kind = InputKind::of(el);
+    let input = text_field::<InputState>(el, "Input", kind, rcx);
+    Input::new(&input)
+        .when(kind == InputKind::Password, |i| i.mask_toggle())
+        .when(kind == InputKind::Email, |i| i.content_type(InputContentType::EmailAddress))
+        .when(kind == InputKind::Url, |i| i.content_type(InputContentType::Url))
+        .into_any_element()
 }
 
 fn text_area(el: &Element, rcx: &mut RenderCx) -> AnyElement {
-    // React's default is 3 rows.
-    let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| (r as usize).min(MAX_ROWS));
+    // React's default is 3 rows; explicit rows > MAX_ROWS are honored without clamping down.
+    let rows = Props::of(el).num("rows").filter(|r| *r >= 1.).map_or(3, |r| r as usize);
     let area = text_field::<TextareaState>(el, "TextArea", rows, rcx);
     Textarea::new(&area).w_full().into_any_element()
 }
@@ -210,7 +262,7 @@ impl Passwords {
                 }
             }
         }
-        let name = (el.name == "Form").then(|| props.text("name")).flatten();
+        let name = (el.name == "Form").then(|| props.text("name").filter(|s| !s.is_empty())).flatten();
         let form = name.as_deref().or(form);
         for v in el.props.values() {
             self.value(v, form);
