@@ -23,6 +23,8 @@ A Rust crate that renders streaming OpenUI Lang in GPUI with gpui-component.
   Gateway gets `GATEWAY_SYSTEM_PROMPT`). Without a key, verify it against a local mock SSE
   server; never print or log the key.
 - Automated checks run headless: `cargo run -p snapshot`, or a harness on `HeadlessAppContext`.
+  A test that clicks aims at laid-out bounds, not guessed coordinates: gpui-component widgets
+  register theirs (`gpui_base::test_support::find_all`, as `tests/interaction.rs` does).
   Don't open windows on the developer's desktop (examples, `tests/drive_form.rs`): they take
   focus from what the person is doing. Run those only on an off-screen display such as Xvfb,
   or when the person asks.

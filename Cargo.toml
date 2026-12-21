@@ -26,6 +26,8 @@ jiff = "1"
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
+# Bounds of gpui-component widgets in view tests (`gpui_base::test_support::find`).
+gpui-component = { version = "=0.13.0", features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", default-features = false, features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
 serde_json = "1"
 # examples/common: GPUI's HTTP client trait over ureq, so remote images load in the demo,
