@@ -4,7 +4,7 @@
 
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
@@ -57,6 +57,8 @@ pub struct OpenUiView {
     /// Bumped by [`reset`](Self::reset): widget state and late tool answers from an earlier
     /// reply never reach the new one.
     generation: u64,
+    started: Instant,
+    started_at_ms: u64,
     wake: Option<Task<()>>,
 }
 
@@ -158,6 +160,8 @@ impl OpenUiView {
             drawn: Drawn::default(),
             passwords: Passwords::default(),
             generation: 0,
+            started: Instant::now(),
+            started_at_ms: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64),
             wake: None,
         }
     }
@@ -325,10 +329,10 @@ impl OpenUiView {
         &mut self.runtime
     }
 
-    /// Milliseconds since the Unix epoch, not since the view started: a saved read keeps when
-    /// it was read (`SavedRead::at_ms`), which a later session has to be able to read.
+    /// Epoch milliseconds for saved reads, advanced on a monotonic clock so wall-clock
+    /// corrections cannot move an active query's refresh deadline.
     fn now_ms(&self) -> u64 {
-        SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+        self.started_at_ms + self.started.elapsed().as_millis() as u64
     }
 
     /// Carries out what the runtime asked for.

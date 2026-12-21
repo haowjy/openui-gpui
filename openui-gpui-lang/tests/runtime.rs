@@ -445,3 +445,13 @@ fn hydrated_defaults_stay_pristine_and_never_overwrite() {
     assert!(!rt.hydrate_default(Some("f1"), "Input", "name", Value::Str("Default".into())));
     assert_eq!(rt.field(Some("f1"), "name"), Value::Str("Alice".into()));
 }
+
+#[test]
+fn huge_refresh_does_not_overflow_unix_deadline() {
+    let lib = Arc::new(library());
+    let mut rt = Runtime::new(lib.clone());
+    let program = PROGRAM.replace(", 5)", ", 1e30)");
+    let first = fetches(&rt.set_program(parse(&program, &lib), Reply::Ended));
+    let fx = rt.deliver(first[0].0, Ok(rows(&["failed"])), 1_800_000_000_000);
+    assert!(!fx.iter().any(|effect| matches!(effect, Effect::Wake { .. })));
+}

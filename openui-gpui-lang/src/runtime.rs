@@ -358,7 +358,7 @@ impl Runtime {
             state.next_refresh_ms = None;
             out.push(Effect::Fetch { id: self.next_id, statement: id, tool, args, mutation: false });
         } else if entry.in_flight.is_none() && state.next_refresh_ms.is_none() {
-            state.next_refresh_ms = refresh.map(|r| self.now_ms + r);
+            state.next_refresh_ms = refresh.and_then(|r| self.now_ms.checked_add(r));
         }
     }
 
