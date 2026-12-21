@@ -679,7 +679,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn slider_continuous_and_discrete_render(cx: &mut TestAppContext) {
+    fn sliders_draw_and_hold_their_default_values(cx: &mut TestAppContext) {
         cx.update(gpui_component::init);
         let src = r#"root = Form("s", Buttons([Button("Go")]), [
   FormControl("Budget", Slider("budget", "continuous", 0, 10000, 500, [2500], "Budget")),
@@ -698,5 +698,10 @@ mod tests {
         })
         .unwrap();
         cx.run_until_parked();
+        let field = |name: &str| cx.read(|cx| window.read(cx).unwrap().runtime().field(Some("s"), name));
+        let nums = |ns: &[f64]| Value::List(ns.iter().map(|n| Value::Num(*n)).collect());
+        assert_eq!(field("range"), nums(&[20., 80.]));
+        assert_eq!(field("band"), nums(&[25., 75.]));
+        assert_eq!(field("tier"), nums(&[50.]));
     }
 }

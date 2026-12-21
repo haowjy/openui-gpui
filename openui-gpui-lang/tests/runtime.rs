@@ -325,3 +325,121 @@ q1 = Query("fetch_a", {x: $a}, {v: 0})"#;
     assert_eq!(metrics(&rt), [Value::Num(111.0), Value::Num(0.0)]);
     assert_eq!(rt.query_status("q2"), (false, true), "q2 shares the failure");
 }
+
+#[test]
+fn reactive_assignment_transform_evaluates_with_dollar_value() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([Input("price", "Price", $cents = $value * 100), Metric("Cents", $cents)])
+$cents = 500"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, problems) = rt.tree();
+    assert!(problems.is_empty(), "{problems:?}");
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(input) = &children[0] else { panic!() };
+    let Value::Bind(binding) = input.props["value"].clone() else { panic!("{:?}", input.props["value"]) };
+    assert!(binding.target == "$cents" && binding.transform.is_some(), "{binding:?}");
+
+    // Write raw value 12 -> $cents becomes 1200.
+    let fx = rt.write_binding(&binding, Value::Num(12.0));
+    assert!(fx.contains(&Effect::Redraw));
+    assert_eq!(rt.store().get("$cents"), Some(&Value::Num(1200.0)));
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(metric) = &children[1] else { panic!() };
+    assert_eq!(metric.props["value"], Value::Num(1200.0));
+}
+
+#[test]
+fn mutation_errors_appear_in_problems_and_clear_on_retry() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([btn, Metric("Status", save.status)])
+save = Mutation("save_item", {name: "x"})
+btn = Button("Save", @Run(save))"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(btn) = &children[0] else { panic!() };
+    let Value::Plan(plan) = &btn.props["action"] else { panic!() };
+
+    let fx = rt.act("Save", None, Some(plan));
+    let fs = asked(&fx);
+    assert_eq!(fs.len(), 1);
+    let id = fs[0].0;
+
+    rt.deliver(id, Err(ToolError::Failed("permission denied".into())), 100);
+    let (_, problems) = rt.tree();
+    assert!(problems.iter().any(|p| p.source == Source::Mutation && p.message == "permission denied"), "{problems:?}");
+
+    // Re-running clears the problem immediately while loading and stays clear on success.
+    let fx2 = rt.act("Save", None, Some(plan));
+    let id2 = asked(&fx2)[0].0;
+    assert!(rt.problems().iter().all(|p| p.source != Source::Mutation));
+    rt.deliver(id2, Ok(Value::Bool(true)), 200);
+    assert!(rt.problems().is_empty());
+}
+
+#[test]
+fn concurrent_mutations_keep_independent_continuation_chains() {
+    let lib = Arc::new(library());
+    let prog = r#"root = Stack([b1, b2])
+$a = 0
+$b = 0
+m1 = Mutation("op1", {})
+m2 = Mutation("op2", {})
+b1 = Button("One", Action([@Run(m1), @Set($a, 1)]))
+b2 = Button("Two", Action([@Run(m2), @Set($b, 2)]))"#;
+    let mut rt = Runtime::new(lib.clone());
+    rt.set_program(parse(prog, &lib), Reply::Ended);
+
+    let (tree, _) = rt.tree();
+    let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+    let Value::Element(b1) = &children[0] else { panic!() };
+    let Value::Element(b2) = &children[1] else { panic!() };
+    let Value::Plan(p1) = &b1.props["action"] else { panic!() };
+    let Value::Plan(p2) = &b2.props["action"] else { panic!() };
+
+    let id1 = asked(&rt.act("One", None, Some(p1)))[0].0;
+    let id2 = asked(&rt.act("Two", None, Some(p2)))[0].0;
+    assert_ne!(id1, id2);
+
+    // Deliver m2 first, then m1: both continuation steps run cleanly without clobbering.
+    rt.deliver(id2, Ok(Value::Null), 10);
+    assert_eq!(rt.store().get("$b"), Some(&Value::Num(2.0)));
+    assert_eq!(rt.store().get("$a"), Some(&Value::Num(0.0)));
+
+    rt.deliver(id1, Ok(Value::Null), 20);
+    assert_eq!(rt.store().get("$a"), Some(&Value::Num(1.0)));
+    assert_eq!(rt.store().get("$b"), Some(&Value::Num(2.0)));
+}
+
+#[test]
+fn hydrated_defaults_stay_pristine_and_never_overwrite() {
+    let lib = Arc::new(library());
+    let mut rt = Runtime::new(lib);
+
+    // A hydrated default is stored as pristine: not a change the person made.
+    assert!(rt.hydrate_default(None, "Input", "email", Value::Str("a@b.com".into())));
+    assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
+    assert!(rt.store().changed().is_empty(), "hydrated default stays pristine");
+
+    // Re-hydrating does not overwrite existing value.
+    assert!(!rt.hydrate_default(None, "Input", "email", Value::Str("other@b.com".into())));
+    assert_eq!(rt.field(None, "email"), Value::Str("a@b.com".into()));
+
+    // A user edit marks it changed.
+    rt.set_field(None, "Input", "email", Value::Str("user@b.com".into()));
+    assert!(rt.store().changed().contains_key("email"));
+
+    // Hydrating into a named form preserves user edits in that form.
+    assert!(rt.hydrate_default(Some("f1"), "Select", "role", Value::Str("eng".into())));
+    assert!(rt.store().changed().get("f1").is_none(), "named form with only defaults stays pristine");
+    rt.set_field(Some("f1"), "Input", "name", Value::Str("Alice".into()));
+    assert!(rt.store().changed().contains_key("f1"));
+    assert!(!rt.hydrate_default(Some("f1"), "Input", "name", Value::Str("Default".into())));
+    assert_eq!(rt.field(Some("f1"), "name"), Value::Str("Alice".into()));
+}

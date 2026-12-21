@@ -80,3 +80,16 @@ pub fn merge_with_root(existing: &str, patch: &str, root_id: &str) -> String {
     }
     merged.into_values().map(|(raw, _)| raw).collect::<Vec<_>>().join("\n")
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn merging_under_a_custom_root_prunes_what_it_no_longer_reaches() {
+        let existing = "main = Stack([a, b])\na = Text(\"A\")\nb = Text(\"B\")\n$keep = 1";
+        let merged = super::merge_with_root(existing, "main = Stack([a])", "main");
+        assert!(merged.contains("main = Stack([a])"));
+        assert!(merged.contains("a = Text(\"A\")"));
+        assert!(!merged.contains("b = Text(\"B\")"), "b should be pruned: {merged}");
+        assert!(merged.contains("$keep = 1"), "state stays");
+    }
+}
