@@ -321,6 +321,15 @@ impl<'a> RenderCx<'a> {
         self.window.use_keyed_state(self.key.clone(), self.cx, |window, cx| init(window, cx))
     }
 
+    /// [`use_state`](Self::use_state) for a sub-part of the element (a table cell's picker).
+    pub fn use_part_state<S: 'static>(
+        &mut self,
+        part: &str,
+        init: impl FnOnce(&mut Window, &mut Context<S>) -> S,
+    ) -> Entity<S> {
+        self.window.use_keyed_state(self.id(part), self.cx, |window, cx| init(window, cx))
+    }
+
     /// A click handler that runs `plan` (or sends `label` with none) in the current form.
     pub fn on_action(
         &self,

@@ -7,7 +7,7 @@ follows. Read this before adding a component group.
 
 `OpenUiView` (`src/view.rs`) owns an `openui_gpui_lang::Stream` and `Runtime`. Every chunk re-parses
 the reply (`Stream::set`, incremental while the text only grows), hands the program to the runtime, and recomputes the evaluated tree
-(`Runtime::tree_and_problems`) once, not per frame: skeletons and the text fade animate, so the
+(`Runtime::tree`) once, not per frame: skeletons and the text fade animate, so the
 view re-renders every frame while they show. Those frames come from the animations themselves
 (`window.request_animation_frame` notifies the view), not from chunks.
 
@@ -66,7 +66,7 @@ inherits the last one's widgets.
 
 **Consequence for stateful widgets:** a widget that stops rendering (inside a closed accordion
 section or an unselected tab) loses its widget state. Keep the value the page depends on in the
-runtime (`RuntimeHandle::set_field` / `write`), and initialise the widget from it
+runtime (`RuntimeHandle::set_field` / `write_binding`), and initialise the widget from it
 (`rcx.runtime().field(form, name)`, `rcx.bound(el, prop)`). Widget state is view state only:
 cursor, focus, scroll, which tab is open.
 
@@ -140,7 +140,13 @@ fn callout(el: &Element, rcx: &mut RenderCx) -> AnyElement {
   is built in `rcx.use_state(|window, cx| ...)` (`cx` is the state's own `Context`, to create
   the widget and subscribe to its events) and synced each render: it is pushed the runtime's
   value only when that value moved away from what the widget last matched, so a reset reaches
-  it but a later chunk never overwrites what the person is typing. See `forms/text.rs`.
+  it but a later chunk never overwrites what the person is typing. See `forms/text.rs`. A
+  sub-part with its own widget (a table cell's date picker) uses `rcx.use_part_state(part, ...)`.
+- **Keys reach bindings first.** GPUI runs key bindings before key-down listeners, and
+  gpui-component's `Root` binds Tab and Shift-Tab to moving focus, so `on_key_down("tab")` never
+  fires inside a `Root`. A component that uses Tab itself binds its own actions in a deeper key
+  context (`data/editable.rs`). A grid that moves a selection with arrows handles them only while
+  its own focus handle is focused, so an open calendar, menu or text edit inside it keeps them.
 - **Sections open where React opens them.** `Tabs` and `Accordion` show their first section
   from the first chunk, and a section the person picks stays picked. They don't follow the reply
   into the section being written: that made the view snap back to the first section when the

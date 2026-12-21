@@ -8,13 +8,13 @@
 //! Clicking "Save Changes" writes the rows (`[{id, values}]`) to form field `name` of form `name`
 //! and triggers the `"Save Changes"` action in that form.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Entity, FocusHandle, InteractiveElement as _, IntoElement as _,
-    KeyDownEvent, ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription,
-    WeakEntity, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, ClickEvent, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement as _, KeyBinding, KeyDownEvent, MouseDownEvent, ParentElement as _, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, prelude::FluentBuilder as _,
+    px,
 };
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _,
@@ -35,6 +35,25 @@ use crate::render::{Props, Registry, RenderCx, RuntimeHandle, placeholder};
 
 pub(super) fn register(registry: &mut Registry) {
     registry.register("EditableTable", editable_table);
+}
+
+gpui::actions!(editable_table, [NextCell, PreviousCell]);
+
+const KEY_CONTEXT: &str = "EditableTable";
+
+/// Tab and Shift-Tab move between cells. gpui-component's `Root` binds them to moving focus,
+/// and bindings run before key listeners, so the table binds its own in a deeper key context.
+fn bind_keys(cx: &mut App) {
+    struct Bound;
+    impl gpui::Global for Bound {}
+    if cx.has_global::<Bound>() {
+        return;
+    }
+    cx.set_global(Bound);
+    cx.bind_keys([
+        KeyBinding::new("tab", NextCell, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-tab", PreviousCell, Some(KEY_CONTEXT)),
+    ]);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -211,26 +230,71 @@ impl Staging {
     }
 }
 
-struct DateCellPicker {
-    picker: Entity<DatePickerState>,
-    synced: Option<Date>,
-    _events: Subscription,
-}
-
 struct TableState {
     focus: FocusHandle,
     staging: Staging,
+    /// Rows and columns as last drawn, for moving the selection.
+    size: (usize, usize),
     selected: Option<(usize, usize)>,
     editing: Option<Editing>,
-    date_pickers: HashMap<(usize, usize), DateCellPicker>,
 }
 
 /// The cell being typed into.
 struct Editing {
-    row: usize,
-    col: usize,
+    cell: (usize, usize),
+    kind: Kind,
     input: Entity<InputState>,
     _events: Subscription,
+}
+
+/// Where the selection goes once an edit ends.
+#[derive(Clone, Copy)]
+enum Move {
+    Down,
+    /// Across the row, wrapping to the next (`1`) or previous (`-1`) row.
+    Step(isize),
+    Stay,
+}
+
+impl TableState {
+    /// Selects `cell` and gives the grid the keys.
+    fn select(&mut self, cell: (usize, usize), window: &mut Window, cx: &mut Context<Self>) {
+        self.selected = Some(cell);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    /// Ends the edit in progress, keeping what was typed when `keep`. With `to`, the selection
+    /// moves and the grid takes the keys back; without (the input lost focus to something
+    /// else), both stay where the user put them.
+    fn end_edit(&mut self, keep: bool, to: Option<Move>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(edit) = self.editing.take() else { return };
+        if keep && let Some(value) = parse(edit.kind, &edit.input.read(cx).value()) {
+            self.staging.set_cell(edit.cell.0, edit.cell.1, value);
+        }
+        match to {
+            Some(to) => self.select(self.moved(edit.cell, to), window, cx),
+            None => cx.notify(),
+        }
+    }
+
+    fn moved(&self, (r, c): (usize, usize), to: Move) -> (usize, usize) {
+        let (rows, cols) = self.size;
+        let last = (rows * cols).saturating_sub(1);
+        match to {
+            Move::Stay => (r, c),
+            Move::Down => ((r + 1).min(rows.saturating_sub(1)), c),
+            Move::Step(delta) => {
+                let next = (r * cols + c).saturating_add_signed(delta).min(last);
+                (next / cols, next % cols)
+            }
+        }
+    }
+
+    fn cell_text(&self, (r, c): (usize, usize)) -> SharedString {
+        let value = self.staging.draft.as_ref().and_then(|rows| rows.get(r)).and_then(|row| row.values.get(c));
+        value.filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default().into()
+    }
 }
 
 /// Validates an HTTP(S) URL for `url` cells.
@@ -302,17 +366,16 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let state = rcx.use_state(|_, cx| TableState {
         focus: cx.focus_handle(),
         staging: Staging::default(),
+        size: (0, 0),
         selected: None,
         editing: None,
-        date_pickers: HashMap::new(),
     });
-    state.update(rcx.cx, |s, _| {
+    let rows: Vec<Row> = state.update(rcx.cx, |s, _| {
         s.staging.sync(&prop_rows, runtime_rows.as_deref(), loading);
+        let rows = s.staging.rows(&prop_rows).to_vec();
+        s.size = (rows.len(), cols.len());
+        rows
     });
-
-    let rows: Vec<Row> = state.read(rcx.cx).staging.rows(&prop_rows).to_vec();
-    let row_count = rows.len();
-    let col_count = cols.len();
 
     let theme = rcx.cx.theme();
     let (border, head_bg, muted) = (theme.border, theme.table_head, theme.muted_foreground);
@@ -338,11 +401,8 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
 
     let mut body = Vec::new();
     for (r, row) in rows.iter().enumerate() {
-        let cells: Vec<AnyElement> = cols
-            .iter()
-            .enumerate()
-            .map(|(c, col)| cell(r, c, col, row.values.get(c), row_count, col_count, &state, rcx))
-            .collect();
+        let cells: Vec<AnyElement> =
+            cols.iter().enumerate().map(|(c, col)| cell((r, c), col, row.values.get(c), &state, rcx)).collect();
         body.push(
             h_flex()
                 .w_full()
@@ -364,10 +424,35 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
     let nav_state = state.clone();
     let nav_cols = cols.clone();
     let streaming = rcx.streaming();
+    let empty = rows.is_empty();
+    bind_keys(rcx.cx);
+    // Tab ends a text edit or moves the selection; from a cell's own control (a date picker or
+    // menu button) it moves focus on, as everywhere else.
+    let tab = |delta: isize| {
+        let state = state.clone();
+        move |window: &mut Window, cx: &mut App| {
+            state.update(cx, |s, cx| {
+                if streaming || empty {
+                    cx.propagate();
+                } else if s.editing.is_some() {
+                    s.end_edit(true, Some(Move::Step(delta)), window, cx);
+                } else if s.focus.is_focused(window) {
+                    let to = s.moved(s.selected.unwrap_or((0, 0)), Move::Step(delta));
+                    s.select(to, window, cx);
+                } else {
+                    cx.propagate();
+                }
+            });
+        }
+    };
+    let (next, previous) = (tab(1), tab(-1));
 
     let grid = div()
         .id(rcx.id("scroll"))
         .track_focus(&focus)
+        .key_context(KEY_CONTEXT)
+        .on_action(move |_: &NextCell, window, cx| next(window, cx))
+        .on_action(move |_: &PreviousCell, window, cx| previous(window, cx))
         .w_full()
         .overflow_x_scroll()
         .border_1()
@@ -375,66 +460,42 @@ fn editable_table(el: &Element, rcx: &mut RenderCx) -> AnyElement {
         // The changes bar, when it shows, closes the frame below.
         .map(|d| if bar.is_some() { d.rounded_t(radius) } else { d.rounded(radius) })
         .on_key_down(move |event: &KeyDownEvent, window, cx| {
-            if streaming || row_count == 0 || col_count == 0 {
+            if streaming || empty {
                 return;
             }
-            if nav_state.read(cx).editing.is_some() {
-                return;
-            }
-            let current = nav_state.read(cx).selected;
             let key = event.keystroke.key.as_str();
-            let shift = event.keystroke.modifiers.shift;
-            match key {
-                "up" | "down" | "left" | "right" | "tab" => {
-                    let (r, c) = current.unwrap_or((0, 0));
-                    let next = match key {
-                        "up" => (r.saturating_sub(1), c),
-                        "down" => ((r + 1).min(row_count - 1), c),
-                        "left" => (r, c.saturating_sub(1)),
-                        "right" => (r, (c + 1).min(col_count - 1)),
-                        "tab" if shift => step_cell(r, c, -1, row_count, col_count),
-                        "tab" => step_cell(r, c, 1, row_count, col_count),
-                        _ => (r, c),
-                    };
+            // A control inside a cell (a text edit, an open calendar or menu) has the keys
+            // until it hands them back. An Escape it lets through returns them to the grid.
+            if !focus.is_focused(window) {
+                if key == "escape" {
                     cx.stop_propagation();
-                    nav_state.update(cx, |s, cx| {
-                        s.selected = Some(next);
-                        cx.notify();
-                    });
+                    window.focus(&focus, cx);
                 }
-                "enter" | "f2" => {
-                    if let Some((r, c)) = current
-                        && let Some(col) = nav_cols.get(c)
-                        && matches!(col.kind, Kind::Text | Kind::Number | Kind::Url)
-                    {
-                        let text: SharedString = nav_state
-                            .read(cx)
-                            .staging
-                            .draft
-                            .as_ref()
-                            .and_then(|rows| rows.get(r))
-                            .and_then(|row| row.values.get(c))
-                            .filter(|v| !v.is_null())
-                            .map(js::to_string)
-                            .unwrap_or_default()
-                            .into();
-                        cx.stop_propagation();
-                        start_edit(r, c, col.kind, text, row_count, col_count, &nav_state, window, cx);
-                    }
-                }
-                _ => {}
+                return;
             }
+            nav_state.update(cx, |s, cx| {
+                let current = s.selected.unwrap_or((0, 0));
+                let to = match key {
+                    "up" => (current.0.saturating_sub(1), current.1),
+                    "down" => s.moved(current, Move::Down),
+                    "left" => (current.0, current.1.saturating_sub(1)),
+                    "right" => (current.0, (current.1 + 1).min(s.size.1 - 1)),
+                    "enter" | "f2" if s.selected.is_some() => {
+                        let kind = nav_cols[current.1].kind;
+                        if matches!(kind, Kind::Text | Kind::Number | Kind::Url) {
+                            cx.stop_propagation();
+                            start_edit(s, current, kind, window, cx);
+                        }
+                        return;
+                    }
+                    _ => return,
+                };
+                cx.stop_propagation();
+                s.select(to, window, cx);
+            });
         })
         .child(v_flex().w_full().min_w(px(min_width)).child(header).children(body));
     v_flex().w_full().child(grid).children(bar).into_any_element()
-}
-
-/// Move horizontally across cells, wrapping to the next/previous row at column boundaries.
-fn step_cell(r: usize, c: usize, delta: isize, row_count: usize, col_count: usize) -> (usize, usize) {
-    let flat = r * col_count + c;
-    let total = row_count * col_count;
-    let next = flat.saturating_add_signed(delta).min(total.saturating_sub(1));
-    (next / col_count, next % col_count)
 }
 
 /// A column's slot in a row: its share of the width, never narrower than its `width`.
@@ -448,14 +509,10 @@ fn column_box(c: &Column, index: usize, border: gpui::Hsla) -> gpui::Div {
         .when(index > 0, |d| d.border_l_1().border_color(border))
 }
 
-#[allow(clippy::too_many_arguments)]
 fn cell(
-    r: usize,
-    c: usize,
+    (r, c): (usize, usize),
     col: &Column,
     value: Option<&Value>,
-    row_count: usize,
-    col_count: usize,
     state: &Entity<TableState>,
     rcx: &mut RenderCx,
 ) -> AnyElement {
@@ -466,76 +523,53 @@ fn cell(
     let is_selected = state.read(rcx.cx).selected == Some((r, c));
     let slot = column_box(col, c, border).when(is_selected, |d| d.border_2().border_color(ring));
 
-    let editing = state.read(rcx.cx).editing.as_ref().filter(|e| e.row == r && e.col == c).map(|e| e.input.clone());
+    let editing = state.read(rcx.cx).editing.as_ref().filter(|e| e.cell == (r, c)).map(|e| e.input.clone());
     if let Some(input) = editing {
-        let weak = state.downgrade();
-        let kind = col.kind;
-        let input_for_keys = input.clone();
+        // Enter arrives as the input's `PressEnter` (see `start_edit`), Tab as the table's
+        // action; Escape reaches here because a one-line input leaves it unhandled.
+        let state = state.clone();
         return slot
             .px_1()
-            .capture_key_down(move |event: &KeyDownEvent, window, cx| match event.keystroke.key.as_str() {
-                "escape" => {
+            .capture_key_down(move |event: &KeyDownEvent, window, cx| {
+                if event.keystroke.key == "escape" {
                     cx.stop_propagation();
-                    weak.update(cx, |s, cx| {
-                        s.editing = None;
-                        window.focus(&s.focus, cx);
-                        cx.notify();
-                    })
-                    .ok();
+                    state.update(cx, |s, cx| s.end_edit(false, Some(Move::Stay), window, cx));
                 }
-                "tab" => {
-                    cx.stop_propagation();
-                    let raw = input_for_keys.read(cx).value();
-                    let delta = if event.keystroke.modifiers.shift { -1 } else { 1 };
-                    let next = step_cell(r, c, delta, row_count, col_count);
-                    weak.update(cx, |s, cx| {
-                        if let Some(val) = parse(kind, &raw) {
-                            s.staging.set_cell(r, c, val);
-                        }
-                        s.editing = None;
-                        s.selected = Some(next);
-                        window.focus(&s.focus, cx);
-                        cx.notify();
-                    })
-                    .ok();
-                }
-                "enter" => {
-                    cx.stop_propagation();
-                    let raw = input_for_keys.read(cx).value();
-                    let next_row = (r + 1).min(row_count.saturating_sub(1));
-                    let next_col = c.min(col_count.saturating_sub(1));
-                    weak.update(cx, |s, cx| {
-                        if let Some(val) = parse(kind, &raw) {
-                            s.staging.set_cell(r, c, val);
-                        }
-                        s.editing = None;
-                        s.selected = Some((next_row, next_col));
-                        window.focus(&s.focus, cx);
-                        cx.notify();
-                    })
-                    .ok();
-                }
-                _ => {}
             })
             .child(Input::new(&input).small().appearance(false).w_full())
             .into_any_element();
     }
 
     let id = rcx.id(&format!("cell.{r}.{c}"));
+    let streaming = rcx.streaming();
+    // A press on a cell's own control (a date picker, a menu button) selects the cell too,
+    // leaving focus to the control.
+    let select_on_press = {
+        let state = state.clone();
+        move |_: &MouseDownEvent, _: &mut Window, cx: &mut App| {
+            state.update(cx, |s, cx| {
+                s.selected = Some((r, c));
+                cx.notify();
+            });
+        }
+    };
 
     if col.kind == Kind::Date {
         let date = parse_single_date(value);
-        let window = &mut *rcx.window;
-        let picker = ensure_date_picker(r, c, date, state, window, rcx.cx);
+        let table = state.downgrade();
+        let picker =
+            rcx.use_part_state(&format!("date.{r}.{c}"), |window, cx| DateCell::new(date, table, (r, c), window, cx));
+        let picker = picker.update(rcx.cx, |p, cx| p.sync(date, rcx.window, cx));
         return slot
             .px_1()
+            .capture_any_mouse_down(select_on_press)
             .child(
                 DatePicker::new(&picker)
                     .small()
                     .appearance(false)
                     .placeholder("YYYY-MM-DD")
                     .number_of_months(1)
-                    .disabled(rcx.streaming()),
+                    .disabled(streaming),
             )
             .into_any_element();
     }
@@ -557,25 +591,26 @@ fn cell(
             .label(label)
             .when(is_empty, |b| b.text_color(muted))
             .dropdown_caret(true)
-            .disabled(rcx.streaming())
+            .disabled(streaming)
             .dropdown_menu(move |menu, _, _| {
                 options.iter().fold(menu, |menu, (value, label)| {
                     let state = state_for_menu.clone();
                     let value = value.clone();
-                    menu.item(PopupMenuItem::new(label.clone()).checked(value == current).on_click(move |_, _, cx| {
-                        state.update(cx, |s, cx| {
-                            s.selected = Some((r, c));
-                            if s.staging.set_cell(r, c, Value::Str(value.to_string())) {
-                                cx.notify();
-                            }
-                        });
-                    }))
+                    menu.item(PopupMenuItem::new(label.clone()).checked(value == current).on_click(
+                        move |_, window, cx| {
+                            state.update(cx, |s, cx| {
+                                s.staging.set_cell(r, c, Value::Str(value.to_string()));
+                                s.select((r, c), window, cx);
+                            });
+                        },
+                    ))
                 })
             });
-        return slot.px_1().child(menu).into_any_element();
+        return slot.px_1().capture_any_mouse_down(select_on_press).child(menu).into_any_element();
     }
 
-    if col.kind == Kind::Url {
+    let slot = slot.id(id);
+    let slot = if col.kind == Kind::Url {
         let is_non_empty = !text.trim().is_empty();
         let valid = is_non_empty && is_valid_http_url(&text);
         let invalid = is_non_empty && !valid;
@@ -605,8 +640,7 @@ fn cell(
                 .tooltip("This might not be a valid URL")
         });
         let edit_state = state.clone();
-        let edit_text = text.clone();
-        let edit_btn = (!rcx.streaming()).then(|| {
+        let edit_btn = (!streaming).then(|| {
             Button::new(rcx.id(&format!("url_edit.{r}.{c}")))
                 .ghost()
                 .xsmall()
@@ -614,129 +648,95 @@ fn cell(
                 .tooltip("Edit URL")
                 .on_click(move |_, window, cx| {
                     cx.stop_propagation();
-                    start_edit(r, c, Kind::Url, edit_text.clone(), row_count, col_count, &edit_state, window, cx);
+                    edit_state.update(cx, |s, cx| start_edit(s, (r, c), Kind::Url, window, cx));
                 })
         });
-        let cell_state = state.clone();
-        let cell_text = text.clone();
-        return slot
-            .id(id)
-            .px_2()
+        slot.px_2()
             .gap_1p5()
             .text_sm()
-            .when(!rcx.streaming(), |d| {
-                d.hover(|s| s.bg(hover)).on_click(move |event: &ClickEvent, window, cx| {
-                    if event.click_count() >= 2 {
-                        start_edit(r, c, Kind::Url, cell_text.clone(), row_count, col_count, &cell_state, window, cx);
-                    } else {
-                        cell_state.update(cx, |s, cx| {
-                            s.selected = Some((r, c));
-                            window.focus(&s.focus, cx);
-                            cx.notify();
-                        });
-                    }
-                })
-            })
             .child(lucide_icon("link", None, rcx.cx).size(px(14.)).text_color(muted).flex_none())
             .child(link_el)
             .children(warning_badge)
             .children(edit_btn)
-            .into_any_element();
-    }
-
-    let shown = div().w_full().truncate().child(text.clone()).map(|d| match col.kind {
-        Kind::Number => d.text_right(),
-        _ => d,
-    });
-    let slot = slot.id(id).px_3().text_sm().child(shown);
-    if rcx.streaming() {
+    } else {
+        let shown = div().w_full().truncate().child(text).map(|d| match col.kind {
+            Kind::Number => d.text_right(),
+            _ => d,
+        });
+        slot.px_3().text_sm().cursor_text().child(shown)
+    };
+    if streaming {
         return slot.into_any_element();
     }
+    // A text cell edits on a click once selected; a url cell only on a double click, so a
+    // single click on its link opens it.
     let state = state.clone();
     let kind = col.kind;
-    slot.cursor_text()
-        .hover(|s| s.bg(hover))
+    slot.hover(|s| s.bg(hover))
         .on_click(move |event: &ClickEvent, window, cx| {
-            let already_selected = state.read(cx).selected == Some((r, c));
-            if already_selected || event.click_count() >= 2 {
-                start_edit(r, c, kind, text.clone(), row_count, col_count, &state, window, cx);
-            } else {
-                state.update(cx, |s, cx| {
-                    s.selected = Some((r, c));
-                    window.focus(&s.focus, cx);
-                    cx.notify();
-                });
-            }
+            state.update(cx, |s, cx| {
+                let again = kind != Kind::Url && s.selected == Some((r, c));
+                if again || event.click_count() >= 2 {
+                    start_edit(s, (r, c), kind, window, cx);
+                } else {
+                    s.select((r, c), window, cx);
+                }
+            });
         })
         .into_any_element()
 }
 
-/// Ensures a `DatePickerState` exists for `(r, c)` and stays synced with the current cell value.
-fn ensure_date_picker(
-    r: usize,
-    c: usize,
-    date: Date,
-    state: &Entity<TableState>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Entity<DatePickerState> {
-    if let Some(existing) = state.read(cx).date_pickers.get(&(r, c)) {
-        let picker = existing.picker.clone();
-        if existing.synced != Some(date) {
-            state.update(cx, |s, _| {
-                if let Some(entry) = s.date_pickers.get_mut(&(r, c)) {
-                    entry.synced = Some(date);
-                }
-            });
-            picker.update(cx, |p, cx| p.set_date(date, window, cx));
-        }
-        return picker;
-    }
-
-    let picker = cx.new(|cx| {
-        let mut p = DatePickerState::new(window, cx).date_format(DATE_DISPLAY);
-        p.set_date(date, window, cx);
-        p
-    });
-    let weak = state.downgrade();
-    let sub = cx.subscribe(&picker, move |_, event: &DatePickerEvent, cx| {
-        let DatePickerEvent::Change(val) = event;
-        let picked = val.date();
-        let iso = match picked {
-            Date::Single(Some(d)) => d.to_string(),
-            _ => String::new(),
-        };
-        weak.update(cx, |s, cx| {
-            if let Some(entry) = s.date_pickers.get_mut(&(r, c)) {
-                entry.synced = Some(picked);
-            }
-            s.selected = Some((r, c));
-            if s.staging.set_cell(r, c, Value::Str(iso)) {
-                cx.notify();
-            }
-        })
-        .ok();
-    });
-    state.update(cx, |s, _| {
-        s.date_pickers.insert((r, c), DateCellPicker { picker: picker.clone(), synced: Some(date), _events: sub });
-    });
-    picker
+/// A date cell's calendar, kept with the cell and showing its value.
+struct DateCell {
+    picker: Entity<DatePickerState>,
+    shown: Date,
+    _events: Subscription,
 }
 
-/// Puts an input in cell `(r, c)`. Enter commits and moves down; Tab commits and moves right/left;
-/// Blur commits; Escape drops the edit.
-#[allow(clippy::too_many_arguments)]
-fn start_edit(
-    r: usize,
-    c: usize,
-    kind: Kind,
-    text: SharedString,
-    row_count: usize,
-    col_count: usize,
-    state: &Entity<TableState>,
-    window: &mut Window,
-    cx: &mut App,
-) {
+impl DateCell {
+    fn new(
+        date: Date,
+        table: WeakEntity<TableState>,
+        (r, c): (usize, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let picker = cx.new(|cx| {
+            let mut p = DatePickerState::new(window, cx).date_format(DATE_DISPLAY);
+            p.set_date(date, window, cx);
+            p
+        });
+        let events = cx.subscribe_in(&picker, window, move |this, _, event: &DatePickerEvent, window, cx| {
+            let DatePickerEvent::Change(picked) = event;
+            this.shown = picked.date();
+            let iso = match this.shown {
+                Date::Single(Some(d)) => d.to_string(),
+                _ => String::new(),
+            };
+            table
+                .update(cx, |s, cx| {
+                    s.staging.set_cell(r, c, Value::Str(iso));
+                    s.select((r, c), window, cx);
+                })
+                .ok();
+        });
+        Self { picker, shown: date, _events: events }
+    }
+
+    /// The picker, showing `date` (the cell's value, which a reset or new data can change).
+    fn sync(&mut self, date: Date, window: &mut Window, cx: &mut Context<Self>) -> Entity<DatePickerState> {
+        if self.shown != date {
+            self.shown = date;
+            self.picker.update(cx, |p, cx| p.set_date(date, window, cx));
+        }
+        self.picker.clone()
+    }
+}
+
+/// Puts an input in `cell`. Enter keeps the text and moves down, Tab keeps it and moves across,
+/// Escape drops it, and losing focus to anything else keeps it.
+fn start_edit(s: &mut TableState, cell: (usize, usize), kind: Kind, window: &mut Window, cx: &mut Context<TableState>) {
+    let text = s.cell_text(cell);
     // The caret goes after the text rather than selecting it: Enter would replace a selection
     // before the input reports it, committing an empty cell.
     let end = Position::new(0, text.encode_utf16().count() as u32);
@@ -745,36 +745,20 @@ fn start_edit(
         input.set_cursor_position(end, window, cx);
         input.focus(window, cx);
     });
-    // Weak: the state owns this subscription.
-    let weak: WeakEntity<TableState> = state.downgrade();
-    let events = cx.subscribe(&input, move |input, event: &InputEvent, cx| {
-        let press_enter = matches!(event, InputEvent::PressEnter { .. });
-        if !press_enter && !matches!(event, InputEvent::Blur) {
+    let events = cx.subscribe_in(&input, window, move |s, input, event: &InputEvent, window, cx| {
+        // Tab and Escape end the edit before the input blurs; only this edit's events count.
+        if s.editing.as_ref().is_none_or(|e| e.input != *input) {
             return;
         }
-        let text = input.read(cx).value();
-        weak.update(cx, |s, cx| {
-            // Only commit if this cell is still the active editor (Escape/Tab/Enter may have already closed it).
-            if s.editing.as_ref().is_none_or(|e| e.row != r || e.col != c) {
-                return;
-            }
-            s.editing = None;
-            if let Some(value) = parse(kind, &text) {
-                s.staging.set_cell(r, c, value);
-            }
-            if press_enter {
-                let next_row = (r + 1).min(row_count.saturating_sub(1));
-                s.selected = Some((next_row, c.min(col_count.saturating_sub(1))));
-            }
-            cx.notify();
-        })
-        .ok();
+        match event {
+            InputEvent::PressEnter { .. } => s.end_edit(true, Some(Move::Down), window, cx),
+            InputEvent::Blur => s.end_edit(true, None, window, cx),
+            _ => {}
+        }
     });
-    state.update(cx, |s, cx| {
-        s.selected = Some((r, c));
-        s.editing = Some(Editing { row: r, col: c, input, _events: events });
-        cx.notify();
-    });
+    s.selected = Some(cell);
+    s.editing = Some(Editing { cell, kind, input, _events: events });
+    cx.notify();
 }
 
 /// What a typed cell holds; `None` keeps the old value (a number column given text).
