@@ -36,14 +36,15 @@ fn fold_slices(slices: impl IntoIterator<Item = Slice>) -> Vec<Slice> {
     let mut slices: Vec<Slice> = slices.into_iter().collect();
     if slices.len() > MAX_SLICES {
         let rest = slices.split_off(MAX_SLICES - 1);
-        slices.push(Slice::new("Other", rest.iter().filter_map(|s| s.value).sum::<f64>()));
+        slices.push(Slice::new("Other", rest.iter().filter_map(|s| s.value).reduce(|a, b| a + b)));
     }
     slices
 }
 
-/// Whether any slice takes room: until one does, the chart draws its placeholder.
-fn any_value(slices: &[Slice]) -> bool {
-    slices.iter().any(|s| s.positive().is_some())
+/// While values arrive, wait for a drawable slice. A settled chart can show its track and
+/// legend even if all its values are nonpositive.
+fn has_data(slices: &[Slice], loading: bool) -> bool {
+    if loading { slices.iter().any(|s| s.positive().is_some()) } else { slices.iter().any(|s| s.value.is_some()) }
 }
 
 /// The sum of the visible slices that take room.
@@ -185,7 +186,7 @@ impl RenderOnce for PieChart {
         let semi = self.semicircle;
         let (width, height) =
             (DIAMETER + POP_OUT * 2., if semi { DIAMETER / 2. + POP_OUT + 8. } else { DIAMETER + POP_OUT * 2. });
-        let live = match self.common.state(any_value(&self.slices), height, window, cx) {
+        let live = match self.common.state(has_data(&self.slices, self.common.loading), height, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -302,7 +303,7 @@ fn ring_at(r: f32, rings: &[Ring]) -> Option<usize> {
 
 impl RenderOnce for RadialChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let live = match self.common.state(any_value(&self.slices), DIAMETER, window, cx) {
+        let live = match self.common.state(has_data(&self.slices, self.common.loading), DIAMETER, window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -382,7 +383,7 @@ fn segment_at(at: f32, segments: &[(usize, f32, f32)]) -> Option<usize> {
 
 impl RenderOnce for SingleStackedBarChart {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let live = match self.common.state(any_value(&self.slices), BAR_HEIGHT + 24., window, cx) {
+        let live = match self.common.state(has_data(&self.slices, self.common.loading), BAR_HEIGHT + 24., window, cx) {
             Ok(live) => live,
             Err(placeholder) => return placeholder,
         };
@@ -455,6 +456,15 @@ mod tests {
         let mut tail = slices(&[Some(1.); 9]);
         tail[8].value = None;
         assert_eq!(fold_slices(tail)[7].value, Some(1.));
+    }
+
+    #[test]
+    fn nonpositive_values_count_as_data_once_loading_ends() {
+        let zero_and_negative = slices(&[Some(0.), Some(-1.)]);
+        assert!(!has_data(&zero_and_negative, true));
+        assert!(has_data(&zero_and_negative, false));
+        assert!(has_data(&slices(&[None, Some(1.)]), true));
+        assert!(!has_data(&fold_slices(slices(&[None; 10])), false));
     }
 
     #[test]
