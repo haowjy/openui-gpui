@@ -226,7 +226,7 @@ jobs:
             cat "${notes_preview}"
             echo ""
             echo "=== Cargo diff ==="
-            git diff Cargo.toml openui-gpui-lang/Cargo.toml openui-gpui-charts/Cargo.toml
+            git diff Cargo.toml openui-gpui-lang/Cargo.toml
             {
               echo "## Dry run: \`v${VERSION}\`"
               echo ""
@@ -239,7 +239,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           commit_release() {
-            git add Cargo.toml openui-gpui-lang/Cargo.toml openui-gpui-charts/Cargo.toml Cargo.lock CHANGELOG.md
+            git add Cargo.toml openui-gpui-lang/Cargo.toml Cargo.lock CHANGELOG.md
             git commit -m "release: v${VERSION}" -m "Release-Trigger: ${TRIGGER_SHA}"
           }
 
@@ -338,10 +338,8 @@ jobs:
             cargo publish -p "${crate}" --locked
           }
 
-          # openui-gpui depends on openui-gpui-lang and openui-gpui-charts at the same version,
-          # so publish the workspace dependencies first.
+          # openui-gpui depends on openui-gpui-lang at the same version, so publish the parser first.
           publish_crate openui-gpui-lang
-          publish_crate openui-gpui-charts
           publish_crate openui-gpui
 
       - name: Create GitHub Release

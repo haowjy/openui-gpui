@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Release helper for openui-gpui, openui-gpui-lang, and openui-gpui-charts.
+"""Release helper for openui-gpui and openui-gpui-lang.
 
 Handles PR lookup and collection, version computation and Cargo bumps,
 CHANGELOG.md rendering, and GitHub Release note extraction.
@@ -320,31 +320,22 @@ def _cmd_bump(args: argparse.Namespace) -> int:
     _parse_semver(args.version)
     root_toml = Path("Cargo.toml")
     lang_toml = Path("openui-gpui-lang/Cargo.toml")
-    charts_toml = Path("openui-gpui-charts/Cargo.toml")
 
     pkg_version_re = re.compile(r'^(version\s*=\s*")[^"]+(")')
     lang_dep_re = re.compile(r'^(openui-gpui-lang\s*=\s*\{[^}]*\bversion\s*=\s*")[^"]+(")')
-    charts_dep_re = re.compile(r'^(openui-gpui-charts\s*=\s*\{[^}]*\bversion\s*=\s*")[^"]+(")')
 
     root_text = root_toml.read_text(encoding="utf-8")
     root_text = _replace_in_toml_section(root_text, "package", pkg_version_re, args.version)
     root_text = _replace_in_toml_section(root_text, "dependencies", lang_dep_re, args.version)
-    root_text = _replace_in_toml_section(root_text, "dependencies", charts_dep_re, args.version)
     root_toml.write_text(root_text, encoding="utf-8", newline="\n")
 
     lang_text = lang_toml.read_text(encoding="utf-8")
     lang_text = _replace_in_toml_section(lang_text, "package", pkg_version_re, args.version)
     lang_toml.write_text(lang_text, encoding="utf-8", newline="\n")
 
-    charts_text = charts_toml.read_text(encoding="utf-8")
-    charts_text = _replace_in_toml_section(charts_text, "package", pkg_version_re, args.version)
-    charts_toml.write_text(charts_text, encoding="utf-8", newline="\n")
-
     _run(["cargo", "update", "--workspace", "--offline"])
 
-    print(
-        f"bumped Cargo.toml, openui-gpui-lang/Cargo.toml, openui-gpui-charts/Cargo.toml, Cargo.lock to {args.version}"
-    )
+    print(f"bumped Cargo.toml, openui-gpui-lang/Cargo.toml, Cargo.lock to {args.version}")
     return 0
 
 
@@ -582,9 +573,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_next.add_argument("--bump", choices=("patch", "minor", "major"), default=None)
     p_next.add_argument("--prs-json", default=None)
 
-    p_bump = sub.add_parser(
-        "bump", help="Bump Cargo.toml, openui-gpui-lang/Cargo.toml, openui-gpui-charts/Cargo.toml, Cargo.lock."
-    )
+    p_bump = sub.add_parser("bump", help="Bump Cargo.toml, openui-gpui-lang/Cargo.toml, Cargo.lock.")
     p_bump.add_argument("--version", required=True)
 
     p_changelog = sub.add_parser("changelog", help="Render PR notes into CHANGELOG.md.")
