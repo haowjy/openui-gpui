@@ -2,59 +2,309 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenUI replay</title>
+<title>OpenUI · GPUI: streaming replies in the browser</title>
 <link rel="icon" href="data:,">
+<script>
+  document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+</script>
 <style>
-  html { color-scheme: light dark; }
+  /* The renderer's palette (`openui_gpui::theme`), so the chrome and the canvas read as one surface. */
+  :root {
+    color-scheme: light;
+    --bg: #f5f5f5;
+    --surface: #fdfdfd;
+    --sunk: oklch(0.945 0 0);
+    --fg: #030303;
+    --fg-2: rgb(3 3 3 / .6);
+    --border: rgb(3 3 3 / .08);
+    --border-strong: rgb(3 3 3 / .14);
+    --primary: oklch(0.546 0.215 262.881);
+    --primary-soft: oklch(0.546 0.215 262.881 / .45);
+    --on-primary: #fdfdfd;
+    --radius: 10px;
+    --radius-lg: 16px;
+    --mono: ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0a0a0a;
+    --surface: #171717;
+    --sunk: oklch(0.18 0 0);
+    --fg: #fafafa;
+    --fg-2: rgb(250 250 250 / .6);
+    --border: rgb(253 253 253 / .09);
+    --border-strong: rgb(253 253 253 / .16);
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body {
     margin: 0;
     height: 100dvh;
     display: grid;
-    grid-template-rows: auto minmax(0, 1fr);
-    font: 14px system-ui, sans-serif;
-    background: Canvas;
-    color: CanvasText;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--fg);
   }
-  header {
+  button, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+  /* Header */
+  .top {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem 1.25rem;
+    padding: .65rem 1.25rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .brand {
     display: flex;
     align-items: center;
-    flex-wrap: wrap;
-    gap: .65rem 1rem;
-    padding: .75rem 1rem;
-    border-bottom: 1px solid GrayText;
+    gap: .55rem;
+    font-weight: 650;
+    color: inherit;
+    text-decoration: none;
+    white-space: nowrap;
   }
-  h1 { font-size: 1rem; margin: 0 .5rem 0 0; }
-  label { display: flex; align-items: center; gap: .4rem; }
-  select, button { font: inherit; min-height: 2rem; }
-  #fixture { width: 11rem; }
-  #status { margin-left: auto; min-width: 7.5ch; }
-  body > p { padding: 1rem; }
-  #loading {
+  .brand svg { color: var(--primary); }
+  .brand .dot { color: var(--fg-2); font-weight: 400; }
+  #load { font-size: .8125rem; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  #load.failed { color: oklch(0.577 0.215 27.325); }
+  .controls { margin-left: auto; display: flex; align-items: center; gap: 1.25rem; }
+  .controls label { display: flex; align-items: center; gap: .5rem; font-size: .875rem; color: var(--fg-2); white-space: nowrap; }
+  #speed { width: 7.5rem; accent-color: var(--primary); }
+  #lang { accent-color: var(--primary); width: 1rem; height: 1rem; margin: 0; }
+  .icon-button {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+  .icon-button:hover { background: var(--sunk); }
+  #theme .sun { display: none; }
+  [data-theme="dark"] #theme .sun { display: block; }
+  [data-theme="dark"] #theme .moon { display: none; }
+  #loadbar { position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; }
+  #loadbar::-webkit-progress-bar { background: transparent; }
+  #loadbar::-webkit-progress-value { background: var(--primary); }
+  #loadbar::-moz-progress-bar { background: var(--primary); }
+  #loadbar { appearance: none; border: 0; background: transparent; color: var(--primary); }
+
+  /* Landing and conversation share the area between header and composer. The canvas stays laid
+     out under the landing, so GPUI always has a real size to draw at. */
+  main { position: relative; min-height: 0; }
+  #landing {
     position: absolute;
-    inset: 50% auto auto 50%;
-    transform: translate(-50%, -50%);
-    width: min(20rem, calc(100% - 2rem));
+    inset: 0;
+    z-index: 1;
+    overflow-y: auto;
+    background: var(--bg);
+    padding: clamp(2rem, 9vh, 6rem) 1.25rem 2rem;
   }
-  #loading progress { width: 100%; }
-  #download-size { font-variant-numeric: tabular-nums; }
+  .intro { max-width: 47rem; margin: 0 auto; }
+  h1 { font-size: clamp(1.6rem, 3.2vw, 2.25rem); line-height: 1.15; letter-spacing: -.015em; margin: 0 0 .75rem; text-wrap: balance; }
+  .intro p { margin: 0 0 1.75rem; color: var(--fg-2); font-size: 1.0625rem; max-width: 42rem; text-wrap: pretty; }
+  .intro code { font: .9em var(--mono); color: var(--fg); }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: .75rem; }
+  .card {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    text-align: left;
+    padding: .9rem 1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    transition: border-color .12s, background-color .12s;
+  }
+  .card:hover { border-color: var(--primary-soft); }
+  .card:disabled { opacity: .55; }
+  .card .q { font-weight: 600; line-height: 1.35; text-wrap: pretty; }
+  .card .meta { font-size: .8125rem; color: var(--fg-2); margin-top: auto; }
+  .card[aria-pressed="true"] { border-color: var(--primary); }
+  .card[aria-pressed="true"] .meta { color: var(--primary); }
+  #load-error { max-width: 47rem; margin: 0 auto 1.25rem; padding: .75rem 1rem; border-radius: var(--radius);
+    background: var(--sunk); }
+
+  #chat {
+    height: 100%;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  body.with-source #chat { grid-template-columns: minmax(0, 1fr) minmax(18rem, 30rem); padding-right: 1.25rem; }
+  #stage { min-width: 0; min-height: 0; }
+  #source {
+    display: none;
+    flex-direction: column;
+    min-height: 0;
+    margin: 1.5rem 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background: var(--sunk);
+    overflow: hidden;
+  }
+  body.with-source #source { display: flex; }
+  .source-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: .15rem 1rem;
+    padding: .55rem .9rem;
+    border-bottom: 1px solid var(--border);
+    font-size: .8125rem;
+    color: var(--fg-2);
+  }
+  .source-head strong { font-weight: 600; color: var(--fg); }
+  #stats { font-variant-numeric: tabular-nums; }
+  #code {
+    flex: 1;
+    min-height: 0;
+    margin: 0;
+    padding: .75rem .9rem;
+    overflow: auto;
+    font: 12.5px/1.55 var(--mono);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* Composer */
+  .composer { padding: .5rem 1.25rem 1rem; }
+  .composer > * { max-width: 62.5rem; margin-inline: auto; }
+  #more { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
+  #more > span { font-size: .8125rem; color: var(--fg-2); white-space: nowrap; }
+  .chips {
+    display: flex;
+    gap: .5rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+    min-width: 0;
+    padding: 2px 2rem 2px 2px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+  }
+  .chip {
+    flex: none;
+    padding: .3rem .8rem;
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--surface);
+    font-size: .8125rem;
+    color: var(--fg-2);
+    white-space: nowrap;
+  }
+  .chip:hover { color: var(--fg); border-color: var(--primary-soft); }
+  .box {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    padding: .5rem .5rem .5rem 1rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+  #prompt { flex: 1; min-width: 0; border: 0; background: none; padding: .5rem 0; color: var(--fg-2);
+    text-overflow: ellipsis; }
+  #prompt::placeholder { color: var(--fg-2); }
+  .action {
+    display: flex;
+    align-items: center;
+    gap: .4rem;
+    padding: .45rem .95rem;
+    border-radius: var(--radius);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  #replay { border: 1px solid var(--border-strong); background: var(--surface); }
+  #replay:hover { background: var(--sunk); }
+  #send { border: 0; background: var(--primary); color: var(--on-primary); min-width: 4.75rem; justify-content: center; }
+  #send:disabled { opacity: .45; }
+  #send.stop { background: var(--fg); color: var(--bg); }
+
+  @media (max-width: 760px) {
+    .top { padding: .5rem .75rem; gap: .5rem .9rem; }
+    .brand { flex: 1; }
+    #load .detail { display: none; }
+    .controls { order: 3; width: 100%; justify-content: space-between; margin: 0; }
+    #theme { order: 2; }
+    #speed { width: 6rem; }
+    #landing { padding: 1.5rem .9rem; }
+    .cards { grid-template-columns: 1fr; }
+    body.with-source #chat { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; padding: 0; gap: 0; }
+    #source { margin: 0 .75rem; height: 32vh; }
+    .composer { padding: .5rem .75rem .75rem; }
+    #replay .label { display: none; }
+  }
 </style>
-<header>
-  <h1>OpenUI replay</h1>
-  <label>Fixture <select id="fixture" disabled></select></label>
-  <label>Speed <select id="speed" disabled>
-    <option value="60">Slow</option>
-    <option value="24" selected>Normal</option>
-    <option value="8">Fast</option>
-  </select></label>
-  <button id="replay" disabled>Replay</button>
-  <button id="show-all" disabled>Show all</button>
-  <label><input type="checkbox" id="dark" disabled>Dark mode</label>
-  <span id="status" role="status"></span>
+
+<header class="top">
+  <a class="brand" href="./">
+    <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="6" fill="currentColor"/><path d="M7 8h10M7 12h6M7 16h8" stroke="#fdfdfd" stroke-width="2" stroke-linecap="round"/></svg>
+    <span>OpenUI <span class="dot">·</span> GPUI</span>
+  </a>
+  <span id="load" role="status">Loading renderer<span class="detail" id="load-detail"></span></span>
+  <div class="controls">
+    <label>Speed <input type="range" id="speed" min="0" max="100" value="45"></label>
+    <label><input type="checkbox" id="lang">OpenUI Lang</label>
+  </div>
+  <button class="icon-button" id="theme" aria-label="Dark theme" title="Dark theme" aria-pressed="false">
+    <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+    <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+  </button>
+  <progress id="loadbar" value="0" max="1" aria-hidden="true"></progress>
 </header>
-<div id="loading">
-  <label for="download">Loading the GPUI renderer</label>
-  <progress id="download"></progress>
-  <div id="download-size"></div>
-</div>
+
+<main>
+  <section id="landing">
+    <div class="intro">
+      <h1>A native GPUI renderer, streaming in your browser.</h1>
+      <p>Pick a question to replay a model's recorded answer, written in OpenUI Lang and drawn as it
+        streams. The renderer is <code>openui-gpui</code>, the same Rust crate that draws these
+        replies in desktop GPUI apps, compiled here to WebAssembly.</p>
+      <div id="load-error" role="alert" hidden></div>
+      <div class="cards">
+        <button class="card" data-fixture="dashboard"><span class="q">Show me the on-call dashboard for the checkout service.</span><span class="meta">Dashboard · live query</span></button>
+        <button class="card" data-fixture="sales-review"><span class="q">How did Q3 sales go, week by week and by region?</span><span class="meta">Report · line, bar and area charts</span></button>
+        <button class="card" data-fixture="agent-control"><span class="q">What are my coding agents doing right now?</span><span class="meta">Control panel · tool calls</span></button>
+        <button class="card" data-fixture="lisbon-guide"><span class="q">Plan three days in Lisbon for early spring.</span><span class="meta">Travel guide · photos</span></button>
+        <button class="card" data-fixture="offsite-form"><span class="q">Help me plan an offsite for my team.</span><span class="meta">Form · validation</span></button>
+        <button class="card" data-fixture="support-tickets"><span class="q">Which support tickets are still open?</span><span class="meta">Table · search and sort</span></button>
+        <button class="card" data-fixture="release-notes"><span class="q">What changed in release 2.4, and how do I upgrade?</span><span class="meta">Article · code and FAQ</span></button>
+        <button class="card" data-fixture="pricing-plans"><span class="q">Which plan fits my team, and what does each include?</span><span class="meta">Plans · comparison</span></button>
+        <button class="card" data-fixture="vendor-contracts"><span class="q">Let me review the vendor contracts renewing in 2027.</span><span class="meta">Editable table</span></button>
+        <button class="card" data-fixture="portfolio-mix"><span class="q">Where did engineering spend its time this quarter?</span><span class="meta">Charts · pie and radial</span></button>
+        <button class="card" data-fixture="notification-settings"><span class="q">Change how and when I get notified.</span><span class="meta">Settings · switches and filter</span></button>
+        <button class="card" data-fixture="experiment-scatter"><span class="q">Did release 4.2 hold up better under load?</span><span class="meta">Chart · scatter</span></button>
+      </div>
+    </div>
+  </section>
+  <section id="chat">
+    <div id="stage"></div>
+    <aside id="source" aria-label="OpenUI Lang source">
+      <div class="source-head"><strong>OpenUI Lang</strong><span id="stats" aria-live="off"></span></div>
+      <pre id="code"></pre>
+    </aside>
+  </section>
+</main>
+
+<footer class="composer">
+  <div id="more" hidden><span>Try another</span><div class="chips" id="chips"></div></div>
+  <div class="box">
+    <input id="prompt" disabled placeholder="Replay mode plays recorded answers. Pick a question to send it.">
+    <button class="action" id="replay" hidden title="Replay this answer">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg><span class="label">Replay</span>
+    </button>
+    <button class="action" id="send" disabled>Send</button>
+  </div>
+</footer>
 <script type="module" src="./replay.js"></script>
 </html>

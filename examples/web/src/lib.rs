@@ -7,23 +7,21 @@ use std::{borrow::Cow, cell::OnceCell, collections::HashMap, rc::Rc, sync::Arc, 
 
 use gpui::{
     AppContext as _, Application, AssetSource, AsyncApp, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement as _, Render, SharedString, StatefulInteractiveElement as _, Styled as _, Window, WindowOptions, div,
+    ParentElement as _, Render, ScrollEvent, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Window, WindowOptions, div, prelude::FluentBuilder as _, px,
 };
-use gpui_component::{ActiveTheme as _, Root, Theme, ThemeMode};
+use gpui_component::{
+    ActiveTheme as _, Root, Theme, ThemeMode, bubble::Bubble, h_flex, message::MessageAlignment, v_flex,
+};
 use gpui_web::{WebBackendPreference, WebPlatform};
 use js_sys::Function;
-use openui_gpui::OpenUiView;
+use openui_gpui::{OpenUiView, theme::apply_openui_theme};
 use wasm_bindgen::prelude::*;
 
 const FIXTURES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/fixtures.rs"));
 
 thread_local! {
-    static APP: OnceCell<(AsyncApp, Entity<Replay>)> = const { OnceCell::new() };
-}
-
-#[wasm_bindgen]
-pub fn fixture_names() -> Vec<String> {
-    FIXTURES.iter().map(|(name, _, _)| (*name).into()).collect()
+    static APP: OnceCell<(AsyncApp, Entity<Transcript>)> = const { OnceCell::new() };
 }
 
 #[wasm_bindgen]
@@ -51,13 +49,14 @@ pub fn launch(backend: &str, icons: &str, ready: Function, failed: Function) -> 
         }
         gpui_component::init(cx);
         cx.set_http_client(client);
-        let replay = cx.new(|cx| Replay { view: cx.new(OpenUiView::new), generation: 0 });
-        let root = replay.clone();
+        let transcript =
+            cx.new(|_| Transcript { turns: Vec::new(), scroll: ScrollHandle::new(), follow: true, serial: 0 });
+        let root = transcript.clone();
         let window =
             cx.open_window(WindowOptions::default(), move |window, cx| cx.new(|cx| Root::new(root, window, cx)));
         cx.spawn(async move |cx| match window.await {
             Ok(_) => {
-                APP.with(|app| assert!(app.set((cx.clone(), replay)).is_ok()));
+                APP.with(|app| assert!(app.set((cx.clone(), transcript)).is_ok()));
                 let _ = ready.call0(&JsValue::UNDEFINED);
             }
             Err(error) => {
@@ -83,63 +82,150 @@ impl AssetSource for Icons {
     }
 }
 
-fn update<T>(f: impl FnOnce(&mut Replay, &mut Context<Replay>) -> T) -> T {
+fn update<T>(f: impl FnOnce(&mut Transcript, &mut Context<Transcript>) -> T) -> T {
     APP.with(|app| {
-        let (cx, replay) = app.get().expect("GPUI window is ready");
-        cx.update(|cx| replay.update(cx, f))
+        let (cx, transcript) = app.get().expect("GPUI window is ready");
+        cx.update(|cx| transcript.update(cx, f))
     })
 }
 
 #[wasm_bindgen]
 pub fn set_dark(dark: bool) {
     update(|_, cx| {
-        Theme::change(if dark { ThemeMode::Dark } else { ThemeMode::Light }, None, cx);
-        Theme::global_mut(cx).font_family = "DejaVu Sans".into();
+        apply_openui_theme(if dark { ThemeMode::Dark } else { ThemeMode::Light }, cx);
+        let theme = Theme::global_mut(cx);
+        theme.font_family = "DejaVu Sans".into();
+        theme.mono_font_family = "DejaVu Sans Mono".into();
         cx.refresh_windows();
     });
 }
 
+/// Appends a turn asking `question` and returns the recorded reply to `fixture` in chunks,
+/// or nothing when there is no such fixture.
 #[wasm_bindgen]
-pub fn begin(index: usize) -> Option<Vec<String>> {
-    let (_, source, answers) = *FIXTURES.get(index)?;
-    update(|replay, cx| {
-        let tools = common::MockTools {
-            answers: common::tool_answers(answers).expect("valid fixture tool answers"),
-            latency: Duration::from_millis(300),
-        };
-        replay.view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
-        replay.generation += 1;
+pub fn ask(fixture: &str, question: &str) -> Option<Vec<String>> {
+    let index = FIXTURES.iter().position(|(name, _, _)| *name == fixture)?;
+    update(|transcript, cx| {
+        let turn = Turn::new(question.to_owned().into(), index, transcript.next_serial(), cx);
+        transcript.turns.push(turn);
+        transcript.follow = true;
+        transcript.scroll.scroll_to_bottom();
         cx.notify();
     });
-    Some(common::chunks(source).into_iter().map(str::to_owned).collect())
+    Some(common::chunks(FIXTURES[index].1).into_iter().map(str::to_owned).collect())
+}
+
+/// Clears the latest turn's reply so it can stream again.
+#[wasm_bindgen]
+pub fn restart() {
+    update(|transcript, cx| {
+        let serial = transcript.next_serial();
+        let Some(turn) = transcript.turns.last_mut() else { return };
+        *turn = Turn::new(turn.asked.clone(), turn.fixture, serial, cx);
+        transcript.follow = true;
+        cx.notify();
+    });
 }
 
 #[wasm_bindgen]
 pub fn push(chunk: &str) {
-    update(|replay, cx| replay.view.update(cx, |view, cx| view.push_chunk(chunk, cx)));
+    update(|transcript, cx| {
+        // Follow the reply down until the reader scrolls up; reaching the bottom again resumes it.
+        // Kept as state, not read off the offset alone: the canvas resizes with the page.
+        let scroll = &transcript.scroll;
+        transcript.follow |= scroll.offset().y <= -scroll.max_offset().y + px(48.);
+        let Some(turn) = transcript.turns.last() else { return };
+        turn.view.update(cx, |view, cx| view.push_chunk(chunk, cx));
+        if transcript.follow {
+            transcript.scroll.scroll_to_bottom();
+        }
+    });
 }
 
 #[wasm_bindgen]
 pub fn finish() {
-    update(|replay, cx| replay.view.update(cx, |view, cx| view.finish(cx)));
+    end(|view, cx| view.finish(cx), false);
 }
 
-struct Replay {
+/// Ends the latest reply where it is, keeping what arrived.
+#[wasm_bindgen]
+pub fn stop() {
+    end(|view, cx| view.stop(cx), true);
+}
+
+fn end(f: impl FnOnce(&mut OpenUiView, &mut Context<OpenUiView>), stopped: bool) {
+    update(|transcript, cx| {
+        let Some(turn) = transcript.turns.last_mut() else { return };
+        turn.stopped = stopped;
+        turn.view.update(cx, f);
+        cx.notify();
+    });
+}
+
+struct Transcript {
+    turns: Vec<Turn>,
+    scroll: ScrollHandle,
+    follow: bool,
+    serial: usize,
+}
+
+impl Transcript {
+    fn next_serial(&mut self) -> usize {
+        self.serial += 1;
+        self.serial
+    }
+}
+
+struct Turn {
+    asked: SharedString,
+    fixture: usize,
     view: Entity<OpenUiView>,
-    generation: usize,
+    stopped: bool,
+    // Keys the turn's elements, so a replayed reply doesn't inherit the widget state of the one it replaced.
+    serial: usize,
 }
 
-impl Render for Replay {
+impl Turn {
+    fn new(asked: SharedString, fixture: usize, serial: usize, cx: &mut Context<Transcript>) -> Turn {
+        let tools = common::MockTools {
+            answers: common::tool_answers(FIXTURES[fixture].2).expect("valid fixture tool answers"),
+            latency: Duration::from_millis(300),
+        };
+        let view = cx.new(|cx| OpenUiView::new(cx).with_tools(tools));
+        Turn { asked, fixture, view, stopped: false, serial }
+    }
+}
+
+impl Render for Transcript {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
+        let muted = theme.muted_foreground;
         div()
-            .id(("replay", self.generation))
+            .id("transcript")
             .size_full()
             .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|transcript, event: &ScrollEvent, window, _| {
+                if event.delta.pixel_delta(window.line_height()).y > px(0.) {
+                    transcript.follow = false;
+                }
+            }))
             .bg(theme.background)
             .text_color(theme.foreground)
             .font_family(theme.font_family.clone())
-            .p_4()
-            .child(self.view.clone())
+            .child(v_flex().w_full().max_w(px(820.)).mx_auto().px_4().pt_6().pb_10().gap_10().children(
+                self.turns.iter().map(|turn| {
+                    v_flex()
+                        .id(("turn", turn.serial))
+                        .gap_4()
+                        .child(h_flex().justify_end().child(
+                            Bubble::new().alignment(MessageAlignment::End).max_w(px(520.)).child(turn.asked.clone()),
+                        ))
+                        .child(turn.view.clone())
+                        .when(turn.stopped, |turn| {
+                            turn.child(div().text_xs().text_color(muted).child("Stopped before the reply finished."))
+                        })
+                }),
+            ))
     }
 }
