@@ -29,6 +29,7 @@ use gpui_component::{
 use jiff::civil;
 use openui_gpui_lang::{Element, Map, Value, js};
 
+use crate::components::forms::DATE_DISPLAY;
 use crate::components::icon::lucide_icon;
 use crate::render::{Props, Registry, RenderCx, RuntimeHandle, placeholder};
 
@@ -693,7 +694,7 @@ fn ensure_date_picker(
     }
 
     let picker = cx.new(|cx| {
-        let mut p = DatePickerState::new(window, cx);
+        let mut p = DatePickerState::new(window, cx).date_format(DATE_DISPLAY);
         p.set_date(date, window, cx);
         p
     });

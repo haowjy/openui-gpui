@@ -177,6 +177,16 @@ pub fn apply_openui_theme(mode: ThemeMode, cx: &mut App) {
             c.list_even = oklch(0.097, 0.0, 0.0, 0.02);
             c.list_hover = sunk;
         }
+
+        // Control fills the base theme derived from its own (neutral) primary when it loaded:
+        // they don't follow `primary` on their own.
+        let c = &mut theme.colors;
+        c.slider_bar = accent_primary;
+        c.slider_thumb = c.popover;
+        c.progress_bar = accent_primary;
+        c.caret = c.foreground;
+        c.drag_border = accent_primary.opacity(0.65);
+        c.drop_target = accent_primary.opacity(0.2);
     });
 }
 

@@ -197,3 +197,37 @@ fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppConte
     });
     assert_eq!(text_val2, Value::Str("WORLD".into()));
 }
+
+#[gpui::test]
+fn framed_marker_split_over_small_chunks(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let view = cx.new(OpenUiView::new);
+    let src = "]]>openui:content\nroot = Stack([TextContent($msg)])\n$msg = \"default\"\n]]>openui:context\n{\"state\":{\"$msg\":\"hello\"}}\n]]>openui:end";
+    let chars: Vec<char> = src.chars().collect();
+    for chunk in chars.chunks(3) {
+        let chunk: String = chunk.iter().collect();
+        cx.update(|cx| view.update(cx, |v, cx| v.push_chunk(&chunk, cx)));
+    }
+    cx.update(|cx| view.update(cx, |v, cx| v.finish(cx)));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), Value::from_json(&json!({ "$msg": "hello" })));
+}
+
+#[gpui::test]
+fn kept_state_leaves_out_passwords(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let updates = Rc::new(RefCell::new(Vec::<Value>::new()));
+    let seen = updates.clone();
+    let view = cx.new(|cx| {
+        OpenUiView::new(cx)
+            .with_initial_state(Value::from_json(&json!({ "$pw": "hunter2", "$copy": "hunter2", "$name": "bob" })))
+            .on_state_change(move |state, _| seen.borrow_mut().push(state.clone()))
+    });
+    let src = "root = Stack([Input(\"pw\", \"\", \"password\", null, $pw), TextContent($name)])\n$pw = \"\"\n$copy = \"\"\n$name = \"\"";
+    cx.update(|cx| view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx)));
+    cx.run_until_parked();
+    let want = Value::from_json(&json!({ "$name": "bob" }));
+    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), want);
+    assert_eq!(cx.update(|cx| view.read(cx).changed_state()), want);
+    assert!(updates.borrow().iter().all(|s| !format!("{s:?}").contains("hunter2")));
+}

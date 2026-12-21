@@ -640,7 +640,7 @@ fn generate_cloud_config(lib: &Library, options: &PromptOptions) -> String {
     if !options.examples.is_empty() {
         prompt_opts.insert("examples".into(), serde_json::to_value(&options.examples).unwrap_or(J::Null));
     }
-    if let Some(preamble) = &options.preamble {
+    if let Some(preamble) = options.preamble.as_ref().filter(|p| !p.is_empty()) {
         prompt_opts.insert("preamble".into(), J::String(preamble.clone()));
     }
     if !options.additional_rules.is_empty() {

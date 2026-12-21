@@ -251,7 +251,9 @@ fn radial_chart(el: &Element, rcx: &mut RenderCx) -> AnyElement {
             let center: Point<gpui::Pixels> = bounds.center();
             for &(orig_i, color, r0, r1, sweep) in &rings_paint {
                 let is_hovered = hovered == Some(orig_i);
-                let draw_color = if hovered.is_some() && !is_hovered { color.opacity(0.4) } else { color };
+                // Dimmed solid over the track, not translucent: the end caps overlap the arc, and a
+                // translucent color would paint darker where they do.
+                let draw_color = if hovered.is_some() && !is_hovered { track.blend(color.opacity(0.4)) } else { color };
                 let shape = Arc::new().inner_radius(r0).outer_radius(r1);
                 shape.paint(&ArcData::new(&(), orig_i, 0., 0., TAU), track, &bounds, window);
                 if sweep > 0. {

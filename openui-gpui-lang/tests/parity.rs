@@ -388,3 +388,22 @@ fn library_builder_and_prompt_generation() {
     assert_eq!(parsed_cfg["systemPromptOptions"]["additionalRules"][0], "Rule A");
     assert_eq!(extra, "Extra instructions");
 }
+
+#[test]
+fn query_reuse_skips_a_result_left_by_a_failed_refetch() {
+    let lib = Arc::new(test_library());
+    let one = r#"root = Stack([Metric("A", q1.v)])
+$a = 1
+q1 = Query("fetch_a", {x: $a}, {v: 0})"#;
+    let mut rt = Runtime::new(lib.clone());
+    let fs = fetches(&rt.set_program(parse(one, &lib), Reply::Ended));
+    rt.deliver(fs[0].0, Ok(Value::from_json(&json!({ "v": 111 }))), 10);
+    // q1 refetches for x: 2 and fails: its result still answers x: 1.
+    let fs = fetches(&rt.write("$a", Value::Num(2.0)));
+    assert_eq!(fs.len(), 1, "{fs:?}");
+    rt.deliver(fs[0].0, Err(ToolError::Failed("down".into())), 20);
+    // q2 asks for x: 2 and must fetch rather than copy q1's stale answer.
+    let two = format!("{one}\nq2 = Query(\"fetch_a\", {{x: 2}}, {{v: 0}})");
+    let fs = fetches(&rt.set_program(parse(&two, &lib), Reply::Ended));
+    assert!(fs.iter().any(|f| f.1 == "q2"), "{fs:?}");
+}

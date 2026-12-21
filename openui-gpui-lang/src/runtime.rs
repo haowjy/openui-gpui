@@ -356,11 +356,19 @@ impl Runtime {
                         state.error = None;
                         continue;
                     }
-                    // Reuse a live result already fetched for the exact same key.
+                    // Reuse a result another query holds for the same key. Only a settled one
+                    // answers `asked`: after a failed or pending refetch its result is still the
+                    // previous args' answer.
                     let existing_result = self
                         .queries
                         .iter()
-                        .find(|(id, s)| *id != &q.id && s.asked.as_deref() == Some(&key) && s.result.is_some())
+                        .find(|(id, s)| {
+                            *id != &q.id
+                                && s.asked.as_deref() == Some(&key)
+                                && s.in_flight.is_none()
+                                && s.error.is_none()
+                                && s.result.is_some()
+                        })
                         .and_then(|(_, s)| s.result.clone());
                     if let Some(cached) = existing_result {
                         let refresh = self.refresh_ms(&q.id);

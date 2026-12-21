@@ -549,7 +549,7 @@ impl DateField {
     fn new(range: bool, window: &mut Window, cx: &mut Context<Self>) -> DateField {
         let picker = cx.new(|cx| {
             let state = if range { DatePickerState::range(window, cx) } else { DatePickerState::new(window, cx) };
-            state.date_format("%b %-d, %Y")
+            state.date_format(super::DATE_DISPLAY)
         });
         let events = cx.subscribe(&picker, |this: &mut DateField, _, event: &DatePickerEvent, cx| {
             let DatePickerEvent::Change(value) = event;

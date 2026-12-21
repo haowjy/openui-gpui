@@ -32,6 +32,9 @@ mod text;
 
 pub(crate) use text::Passwords;
 
+/// How a picked date reads (`Jan 5, 2025`), as OpenUI's React date picker shows it.
+pub(crate) const DATE_DISPLAY: &str = "%b %-d, %Y";
+
 pub(crate) fn register(registry: &mut Registry) {
     registry.register("Form", form).register("FormControl", form_control).register("Label", label);
     text::register(registry);

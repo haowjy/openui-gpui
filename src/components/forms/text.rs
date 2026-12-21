@@ -6,7 +6,7 @@ use gpui::{
 };
 use gpui_component::input::{Input, InputContentType, InputEvent, InputState, Textarea, TextareaState};
 use openui_gpui_lang::runtime::{Event, Runtime};
-use openui_gpui_lang::{Element, Value, js};
+use openui_gpui_lang::{Element, Map, Value, js};
 
 use super::{Field, current_value, form_name};
 use crate::render::{Props, Registry, RenderCx};
@@ -288,36 +288,57 @@ impl Passwords {
         {
             return event;
         }
-        let typed = self.fields.iter().map(|(form, name)| runtime.field(form.as_deref(), name));
-        let bound = self.states.iter().map(|var| runtime.store().get(var).cloned().unwrap_or(Value::Null));
-        let values: Vec<Value> =
-            typed.chain(bound).filter(|v| !v.is_null() && *v != Value::Str(String::new())).collect();
+        let values = self.typed(runtime);
         if let Value::Map(state) = &mut event.form_state {
-            for (form, name) in &self.fields {
-                match form {
-                    Some(f) => {
-                        if let Some(Value::Map(fields)) = state.get_mut(f) {
-                            fields.shift_remove(name);
-                        }
-                    }
-                    None => {
-                        state.shift_remove(name);
-                    }
-                }
-            }
-            for name in &self.states {
-                state.shift_remove(name);
-            }
+            self.remove(state, &values);
         }
-        // Copies of a password elsewhere (another `$state` an action set to it, an action's
-        // context or message that reads it) go by value.
-        scrub(&mut event.form_state, &values);
+        // Copies in the action's params (an `@ToAssistant` context) or message go by value.
         event.params.retain(|_, v| !values.contains(v));
         event.params.values_mut().for_each(|v| scrub(v, &values));
         if values.iter().any(|v| matches!(v, Value::Str(s) if *s == event.message)) {
             event.message.clear();
         }
         event
+    }
+
+    /// The page's state with what was typed into password inputs taken out, for the host to keep
+    /// (`state_snapshot`, `changed_state`, `on_state_change`): a stored page's state travels
+    /// with the conversation, so it follows the same rule as an event to the assistant.
+    pub(crate) fn strip_state(&self, mut state: Map, runtime: &Runtime) -> Map {
+        if self.fields.is_empty() && self.states.is_empty() {
+            return state;
+        }
+        self.remove(&mut state, &self.typed(runtime));
+        state
+    }
+
+    /// What was typed into the page's password inputs (the empty ones left out).
+    fn typed(&self, runtime: &Runtime) -> Vec<Value> {
+        let typed = self.fields.iter().map(|(form, name)| runtime.field(form.as_deref(), name));
+        let bound = self.states.iter().map(|var| runtime.store().get(var).cloned().unwrap_or(Value::Null));
+        typed.chain(bound).filter(|v| !v.is_null() && *v != Value::Str(String::new())).collect()
+    }
+
+    /// Takes the password fields and `$bindings` out of `state`, and any copy of `values`
+    /// elsewhere in it (another `$state` an action set to one).
+    fn remove(&self, state: &mut Map, values: &[Value]) {
+        for (form, name) in &self.fields {
+            match form {
+                Some(f) => {
+                    if let Some(Value::Map(fields)) = state.get_mut(f) {
+                        fields.shift_remove(name);
+                    }
+                }
+                None => {
+                    state.shift_remove(name);
+                }
+            }
+        }
+        for name in &self.states {
+            state.shift_remove(name);
+        }
+        state.retain(|_, v| !values.contains(v));
+        state.values_mut().for_each(|v| scrub(v, values));
     }
 }
 

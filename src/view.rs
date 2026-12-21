@@ -194,7 +194,7 @@ impl OpenUiView {
     pub fn with_initial_state(mut self, state: Value) -> OpenUiView {
         if let Value::Map(m) = state {
             self.runtime.restore(&m, Default::default());
-            self.last_changed_state = self.runtime.store().changed();
+            self.last_changed_state = self.changed_map();
             self.drawn.state = self.runtime.store().snapshot();
         }
         self
@@ -212,7 +212,7 @@ impl OpenUiView {
             _ => Map::new(),
         };
         self.runtime.restore(&map, saved.into_iter().collect());
-        self.last_changed_state = self.runtime.store().changed();
+        self.last_changed_state = self.changed_map();
         self.carry_out(vec![Effect::Redraw], self.drawn.streaming, cx);
     }
 
@@ -223,12 +223,17 @@ impl OpenUiView {
 
     /// Full state snapshot (including declared defaults and user edits).
     pub fn state_snapshot(&self) -> Value {
-        Value::Map(self.runtime.store().snapshot())
+        Value::Map(self.passwords.strip_state(self.runtime.store().snapshot(), &self.runtime))
     }
 
     /// User-modified state only (excluding untouched declared defaults).
     pub fn changed_state(&self) -> Value {
-        Value::Map(self.runtime.store().changed())
+        Value::Map(self.changed_map())
+    }
+
+    /// What the person changed, without what they typed into password inputs.
+    fn changed_map(&self) -> Map {
+        self.passwords.strip_state(self.runtime.store().changed(), &self.runtime)
     }
 
     /// Called whenever user or action state changes (skipping untouched initial defaults).
@@ -279,7 +284,7 @@ impl OpenUiView {
         let saved = msg.context_saved();
         if !state.is_empty() || !saved.is_empty() {
             self.runtime.restore(&state, saved);
-            self.last_changed_state = self.runtime.store().changed();
+            self.last_changed_state = self.changed_map();
             self.framed_context_applied = true;
         }
     }
@@ -294,9 +299,14 @@ impl OpenUiView {
             self.load(parsed, Reply::Streaming, cx);
             return;
         }
-        let enters_framed = chunk.contains(message::PREFIX)
-            || (self.stream.text().ends_with(']')
-                && format!("{}{chunk}", self.stream.text()).contains(message::PREFIX));
+        // A marker can arrive split over any number of chunks: look at the text's tail that could
+        // start one, plus this chunk.
+        let text = self.stream.text();
+        let mut tail = text.len().saturating_sub(message::PREFIX.len() - 1);
+        while !text.is_char_boundary(tail) {
+            tail -= 1;
+        }
+        let enters_framed = format!("{}{chunk}", &text[tail..]).contains(message::PREFIX);
         if enters_framed {
             let mut raw = self.stream.text().to_string();
             raw.push_str(chunk);
@@ -432,7 +442,7 @@ impl OpenUiView {
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }
         }
-        let changed = self.runtime.store().changed();
+        let changed = self.changed_map();
         if changed != self.last_changed_state {
             self.last_changed_state = changed;
             if let Some(cb) = self.on_state_change.clone() {
