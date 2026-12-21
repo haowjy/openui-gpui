@@ -294,7 +294,7 @@ fn check_object(
 ) -> Checked {
     let obj = match value {
         Value::Map(m) => m,
-        Value::Plan(_) | Value::Bind(_) => return Checked::Same,
+        Value::Plan(_) | Value::Bind(_) | Value::Assign { .. } => return Checked::Same,
         v => {
             report.push(component, path, Issue::TypeMismatch { expected: "object".into(), actual: js_type(v).into() });
             return Checked::Invalid;

@@ -29,13 +29,30 @@ fn empty(v: &Value) -> bool {
     match v {
         Value::Null => true,
         Value::Str(s) => s.is_empty(),
-        Value::List(l) => l.is_empty(),
+        Value::List(l) => l.is_empty() || l.iter().any(|v| matches!(v, Value::Null)),
         Value::Map(m) => match m.get("value") {
             Some(inner) => empty(inner),
             None => m.is_empty(),
         },
         _ => false,
     }
+}
+
+fn rule_bound(arg: Option<&Value>) -> f64 {
+    match arg {
+        Some(Value::Num(n)) => *n,
+        Some(Value::Str(s)) => js::string_to_number(s),
+        Some(Value::Bool(b)) => *b as u8 as f64,
+        _ => f64::NAN,
+    }
+}
+
+fn pattern_matches(pattern: &str, text: &str) -> Option<bool> {
+    if let Ok(re) = Regex::new(pattern) {
+        return Some(re.is_match(text));
+    }
+    let re = fancy_regex::Regex::new(pattern).ok()?;
+    re.is_match(text).ok()
 }
 
 fn number_of(v: &Value) -> f64 {
@@ -48,7 +65,6 @@ fn number_of(v: &Value) -> f64 {
 /// The first failing rule's message, or None when `value` passes.
 pub fn check(value: &Value, rules: &[Rule]) -> Option<String> {
     for rule in rules {
-        let arg = rule.arg.as_ref().map(js::to_number);
         let error: Option<String> = match rule.kind.as_str() {
             "required" => {
                 if empty(value) {
@@ -79,12 +95,12 @@ pub fn check(value: &Value, rules: &[Rule]) -> Option<String> {
             },
             "min" | "max" => {
                 let n = number_of(value);
-                let bound = arg.unwrap_or(f64::NAN);
-                if n.is_nan() {
+                let bound = rule_bound(rule.arg.as_ref());
+                if n.is_nan() || bound.is_nan() {
                     None
-                } else if rule.kind == "min" && n.partial_cmp(&bound).is_none_or(|o| o.is_lt()) {
+                } else if rule.kind == "min" && n < bound {
                     Some(format!("Must be at least {}", js::number_to_string(bound)))
-                } else if rule.kind == "max" && n.partial_cmp(&bound).is_none_or(|o| o.is_gt()) {
+                } else if rule.kind == "max" && n > bound {
                     Some(format!("Must be no more than {}", js::number_to_string(bound)))
                 } else {
                     None
@@ -93,10 +109,12 @@ pub fn check(value: &Value, rules: &[Rule]) -> Option<String> {
             "minLength" | "maxLength" => match value {
                 Value::Str(s) => {
                     let len = js::utf16_len(s) as f64;
-                    let bound = arg.unwrap_or(f64::NAN);
-                    if rule.kind == "minLength" && len.partial_cmp(&bound).is_none_or(|o| o.is_lt()) {
+                    let bound = rule_bound(rule.arg.as_ref());
+                    if bound.is_nan() {
+                        None
+                    } else if rule.kind == "minLength" && len < bound {
                         Some(format!("Must be at least {} characters", js::number_to_string(bound)))
-                    } else if rule.kind == "maxLength" && len.partial_cmp(&bound).is_none_or(|o| o.is_gt()) {
+                    } else if rule.kind == "maxLength" && len > bound {
                         Some(format!("Must be no more than {} characters", js::number_to_string(bound)))
                     } else {
                         None
@@ -105,8 +123,8 @@ pub fn check(value: &Value, rules: &[Rule]) -> Option<String> {
                 _ => None,
             },
             "pattern" => match (value, &rule.arg) {
-                (Value::Str(s), Some(Value::Str(p))) => match Regex::new(p) {
-                    Ok(re) if !re.is_match(s) => Some("Invalid format".into()),
+                (Value::Str(s), Some(Value::Str(p))) => match pattern_matches(p, s) {
+                    Some(false) => Some("Invalid format".into()),
                     _ => None,
                 },
                 _ => None,

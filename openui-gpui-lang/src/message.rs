@@ -26,6 +26,36 @@ pub struct Message {
     pub end: bool,
 }
 
+impl Message {
+    /// State map from the `context` section (`context.state`, or `context` itself when it is an
+    /// object without a `state` wrapper).
+    pub fn context_state(&self) -> Option<crate::value::Map> {
+        let obj = self.context.as_ref()?.as_object()?;
+        let state = match obj.get("state") {
+            Some(serde_json::Value::Object(s)) => s,
+            Some(_) => return None,
+            None => obj,
+        };
+        Some(state.iter().map(|(k, v)| (k.clone(), crate::value::Value::from_json(v))).collect())
+    }
+
+    /// Saved query results from `context.saved` (if present).
+    pub fn context_saved(&self) -> IndexMap<String, crate::runtime::SavedRead> {
+        let mut out = IndexMap::new();
+        let Some(saved) = self.context.as_ref().and_then(|c| c.get("saved")).and_then(|s| s.as_object()) else {
+            return out;
+        };
+        for (id, entry) in saved {
+            let Some(obj) = entry.as_object() else { continue };
+            let args = obj.get("args").map(crate::value::Value::from_json).unwrap_or(crate::value::Value::Null);
+            let at_ms = obj.get("atMs").or_else(|| obj.get("at_ms")).and_then(|v| v.as_u64()).unwrap_or(0);
+            let value = obj.get("value").map(crate::value::Value::from_json).unwrap_or(crate::value::Value::Null);
+            out.insert(id.clone(), crate::runtime::SavedRead { args, at_ms, value });
+        }
+        out
+    }
+}
+
 fn encode(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {

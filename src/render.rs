@@ -13,7 +13,7 @@ use gpui::{
 };
 use gpui_component::{ActiveTheme as _, h_flex, skeleton::Skeleton, v_flex};
 use openui_gpui_lang::runtime::Runtime;
-use openui_gpui_lang::{Element, Map, Plan, Value, js};
+use openui_gpui_lang::{Element, Map, Node, Plan, Step, Value, js};
 
 use crate::components::forms::FormValidation;
 use crate::view::OpenUiView;
@@ -139,6 +139,27 @@ impl RuntimeHandle {
             .ok();
     }
 
+    /// Evaluates a reactive assignment transform (`$target = expr($value)`) and writes the result
+    /// to `target`.
+    pub fn write_assign(&self, target: &str, expr: &Node, value: Value, cx: &mut App) {
+        self.view
+            .update(cx, |view, cx| {
+                let effects = view.runtime_mut().write_assign(target, expr, value);
+                view.apply(effects, cx);
+            })
+            .ok();
+    }
+
+    /// Writes through a binding value (`Value::Bind` or `Value::Assign`).
+    pub fn write_binding(&self, binding: &Value, value: Value, cx: &mut App) {
+        self.view
+            .update(cx, |view, cx| {
+                let effects = view.runtime_mut().write_binding(binding, value);
+                view.apply(effects, cx);
+            })
+            .ok();
+    }
+
     /// Sets form field `name` (in `form`, or at page level) as `component` reports it.
     pub fn set_field(&self, form: Option<&str>, component: &str, name: &str, value: Value, cx: &mut App) {
         self.view
@@ -147,6 +168,21 @@ impl RuntimeHandle {
                 view.apply(effects, cx);
             })
             .ok();
+    }
+
+    /// Hydrates an untouched default value into the runtime store once streaming finishes,
+    /// without overriding user edits or firing `on_state_change`. Safe to call during render.
+    pub fn hydrate_default(&self, form: Option<&str>, component: &str, name: &str, value: Value, cx: &mut App) {
+        let view = self.view.clone();
+        let form = form.map(str::to_string);
+        let component = component.to_string();
+        let name = name.to_string();
+        cx.defer(move |cx| {
+            view.update(cx, |view, _cx| {
+                view.hydrate_default(form.as_deref(), &component, &name, value);
+            })
+            .ok();
+        });
     }
 }
 
@@ -239,7 +275,7 @@ impl<'a> RenderCx<'a> {
     /// Some `Query` is fetching: data-bound components show a loading state rather than "no
     /// data" (OpenUI's `useIsQueryLoading`).
     fn queries_loading(&self) -> bool {
-        self.runtime.parsed().queries.iter().any(|q| self.runtime.query_status(&q.id).0)
+        self.runtime.queries_loading()
     }
 
     /// Content may still arrive (the reply is streaming or a query is in flight). Gate
@@ -285,13 +321,25 @@ impl<'a> RenderCx<'a> {
         out
     }
 
-    /// The value of a bindable prop: a bound `$name`'s current value, or the value written.
-    /// A pending prop (not arrived yet) reads as null.
+    /// The value of a bindable prop: a bound `$name`'s current value (whether plain `Value::Bind`
+    /// or a transform `Value::Assign`), or the value written. A pending prop reads as null.
     pub fn bound(&self, el: &Element, prop: &str) -> Value {
         match el.props.get(prop) {
-            Some(Value::Bind(name)) => self.runtime.store().get(name).cloned().unwrap_or(Value::Null),
+            Some(Value::Bind(name) | Value::Assign { target: name, .. }) => {
+                self.runtime.store().get(name).cloned().unwrap_or(Value::Null)
+            }
             Some(Value::Pending) | None => Value::Null,
             Some(v) => v.clone(),
+        }
+    }
+
+    /// The binding value (`Value::Bind` or `Value::Assign`) on `prop`, if bound. Pass it to
+    /// [`RuntimeHandle::write_binding`] so both plain bindings and `$target = expr($value)`
+    /// transforms work uniformly.
+    pub fn binding(&self, el: &Element, prop: &str) -> Option<Value> {
+        match el.props.get(prop) {
+            Some(v @ (Value::Bind(_) | Value::Assign { .. })) => Some(v.clone()),
+            _ => None,
         }
     }
 
@@ -344,7 +392,7 @@ impl<'a> RenderCx<'a> {
             }
             // A stopped reply keeps its pending values: they show nothing once it isn't streaming.
             Value::Pending => self.streaming.then(|| self.slot_placeholder()),
-            Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Expr(_) => None,
+            Value::Null | Value::Plan(_) | Value::Bind(_) | Value::Assign { .. } | Value::Expr(_) => None,
             Value::Str(s) if s.is_empty() => None,
             v => Some(div().child(js::to_string(v)).into_any_element()),
         }
@@ -502,19 +550,59 @@ impl<'a> Props<'a> {
         })
     }
 
-    /// An action prop's plan. `None` for no action: the control then sends its label.
+    /// An action prop's plan (including legacy v0.1 `{ type, params, url, context }` objects).
+    /// `None` for no action: the control then sends its label.
     pub fn plan(&self, name: &str) -> Option<Plan> {
         match self.get(name)? {
             Value::Plan(plan) => Some(plan.clone()),
+            Value::Map(m) => legacy_action_plan(m),
             _ => None,
         }
     }
 
-    /// The `$name` a bindable prop is bound to.
+    /// The `$name` a bindable prop is bound to (for both `Value::Bind` and `Value::Assign`).
     pub fn binding(&self, name: &str) -> Option<&'a str> {
-        match self.get(name)? {
-            Value::Bind(target) => Some(target),
-            _ => None,
-        }
+        self.get(name)?.binding_target()
     }
+}
+
+/// Lowers a legacy v0.1 action object (`{ type?, params?, url?, context?, message? }`) into a [`Plan`].
+fn legacy_action_plan(m: &Map) -> Option<Plan> {
+    if !m.contains_key("type")
+        && !m.contains_key("params")
+        && !m.contains_key("url")
+        && !m.contains_key("context")
+        && !m.contains_key("message")
+    {
+        return None;
+    }
+    let action_type =
+        m.get("type").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("continue_conversation");
+    let mut params = match m.get("params") {
+        Some(Value::Map(p)) => p.clone(),
+        _ => Map::new(),
+    };
+    if let Some(url) = m.get("url").filter(|v| !v.is_null()) {
+        params.insert("url".into(), url.clone());
+    }
+    if let Some(ctx) = m.get("context").filter(|v| !v.is_null()) {
+        params.insert("context".into(), ctx.clone());
+    }
+    let step = match action_type {
+        "open_url" => {
+            let url = params.get("url").map(js::to_string).unwrap_or_default();
+            Step::OpenUrl { url }
+        }
+        "continue_conversation" => {
+            if params.keys().any(|k| k != "context") {
+                Step::Custom { name: "continue_conversation".into(), params }
+            } else {
+                let message = m.get("message").filter(|v| !v.is_null()).map(js::to_string).unwrap_or_default();
+                let context = params.shift_remove("context");
+                Step::ToAssistant { message, context }
+            }
+        }
+        other => Step::Custom { name: other.to_string(), params },
+    };
+    Some(Plan { steps: vec![step] })
 }

@@ -128,7 +128,7 @@ impl<'a> Eval<'a> {
             }
             Node::Member(o, f) => member(&self.eval(o, false), f),
             Node::Index(o, i) => index(&self.eval(o, false), &self.eval(i, false)),
-            Node::Assign(target, _) => Value::Bind(target.clone()),
+            Node::Assign(target, expr) => Value::Assign { target: target.clone(), expr: Arc::new((**expr).clone()) },
         }
     }
 
@@ -202,6 +202,10 @@ impl<'a> Eval<'a> {
                     Node::State(n) if param.bindable && schema => Value::Bind(n.clone()),
                     Node::State(n) if schema => self.host.state(n),
                     Node::State(_) => Value::Expr(Box::new(val.clone())),
+                    Node::Assign(target, expr) if param.bindable && schema => {
+                        Value::Assign { target: target.clone(), expr: Arc::new((**expr).clone()) }
+                    }
+                    Node::Assign(target, _) if schema => self.host.state(target),
                     other => self.eval(other, schema),
                 };
                 props.insert(param.name.clone(), v);
@@ -384,7 +388,7 @@ impl<'a> Eval<'a> {
 
     fn prop(&self, value: &Value, bindable: bool, el: &Element, key: &str) -> Value {
         match value {
-            Value::Bind(target) if !bindable => self.host.state(target),
+            Value::Bind(target) | Value::Assign { target, .. } if !bindable => self.host.state(target),
             Value::Expr(node) => {
                 if let (Node::State(n), true) = (&**node, bindable) {
                     return Value::Bind(n.clone());
@@ -407,7 +411,7 @@ impl<'a> Eval<'a> {
                             })
                             .collect(),
                     ),
-                    Value::Bind(target) if !bindable => self.host.state(&target),
+                    Value::Bind(target) | Value::Assign { target, .. } if !bindable => self.host.state(&target),
                     r => r,
                 }
             }

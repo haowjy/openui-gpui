@@ -2,17 +2,22 @@
 //! runtime, re-parses on every chunk, carries out what the runtime asks (fetch, wake, emit,
 //! redraw) and renders the evaluated tree through the [`Registry`].
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::{App, Context, EventEmitter, IntoElement, ParentElement as _, Render, Styled as _, Task, Window};
 use gpui_component::v_flex;
-use openui_gpui_lang::runtime::{Effect, Event, Reply, Runtime, ToolError};
+use openui_gpui_lang::message;
+use openui_gpui_lang::runtime::{Effect, Event, LibFn, Reply, Runtime, SavedRead, ToolError};
 use openui_gpui_lang::{Element, Library, Map, Parsed, Problem, Stream, Value};
 
 use crate::components::forms::Passwords;
 use crate::render::{Registry, RenderCx, RuntimeHandle, placeholder};
+
+type StateChangeCallback = Rc<dyn Fn(&Value, &mut App)>;
+type ErrorCallback = Rc<dyn Fn(&[Problem], &mut App)>;
 
 /// Answers the page's `Query` and `Mutation` statements: `tool` is the tool name the model
 /// wrote, `args` its evaluated arguments. Return [`ToolError::NotFound`] for a tool you don't
@@ -33,6 +38,13 @@ pub struct OpenUiView {
     library: Arc<Library>,
     registry: Rc<Registry>,
     tools: Option<Rc<dyn Tools>>,
+    functions: HashMap<String, LibFn>,
+    on_state_change: Option<StateChangeCallback>,
+    on_error: Option<ErrorCallback>,
+    last_changed_state: Map,
+    /// Raw buffer used only when the incoming stream contains `]]>openui:` framing markers.
+    raw_framed: Option<String>,
+    framed_context_applied: bool,
     stream: Stream,
     runtime: Runtime,
     /// What the view draws from, worked out when the runtime changes rather than on every
@@ -113,7 +125,7 @@ impl Drawn {
         Drawn {
             tree,
             streaming,
-            fetching: parsed.queries.iter().any(|q| runtime.query_status(&q.id).0),
+            fetching: runtime.queries_loading(),
             problems,
             state: runtime.store().snapshot(),
             newest: streaming.then(|| parsed.statements.keys().last().cloned()).flatten(),
@@ -134,6 +146,12 @@ impl OpenUiView {
             library,
             registry: Rc::new(registry),
             tools: None,
+            functions: HashMap::new(),
+            on_state_change: None,
+            on_error: None,
+            last_changed_state: Map::new(),
+            raw_framed: None,
+            framed_context_applied: false,
             stream: Stream::new(),
             drawn: Drawn::default(),
             passwords: Passwords::default(),
@@ -150,19 +168,158 @@ impl OpenUiView {
         self
     }
 
+    /// Registers a custom library function (`@Name(...)`), preserved across [`reset`](Self::reset).
+    pub fn with_function(
+        mut self,
+        name: impl Into<String>,
+        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
+    ) -> OpenUiView {
+        self.register_function(name, f);
+        self
+    }
+
+    /// Registers or replaces a custom library function (`@Name(...)`).
+    pub fn register_function(
+        &mut self,
+        name: impl Into<String>,
+        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
+    ) {
+        let name = name.into();
+        let func: LibFn = Arc::new(f);
+        self.functions.insert(name.clone(), func.clone());
+        self.runtime.register_function_arc(name, func);
+    }
+
+    /// Hydrates initial persisted state before any reply is loaded (skips firing `on_state_change`).
+    pub fn with_initial_state(mut self, state: Value) -> OpenUiView {
+        if let Value::Map(m) = state {
+            self.runtime.restore(&m, Default::default());
+            self.last_changed_state = self.runtime.store().changed();
+            self.drawn.state = self.runtime.store().snapshot();
+        }
+        self
+    }
+
+    /// Restores persisted user state and saved query results onto the page.
+    pub fn restore(
+        &mut self,
+        state: &Value,
+        saved: impl IntoIterator<Item = (String, SavedRead)>,
+        cx: &mut Context<Self>,
+    ) {
+        let map = match state {
+            Value::Map(m) => m.clone(),
+            _ => Map::new(),
+        };
+        self.runtime.restore(&map, saved.into_iter().collect());
+        self.last_changed_state = self.runtime.store().changed();
+        self.carry_out(vec![Effect::Redraw], self.drawn.streaming, cx);
+    }
+
+    /// Saved query results read so far (or restored earlier), keyed by statement ID.
+    pub fn saved_reads(&self) -> Vec<(String, SavedRead)> {
+        self.runtime.saved().into_iter().collect()
+    }
+
+    /// Full state snapshot (including declared defaults and user edits).
+    pub fn state_snapshot(&self) -> Value {
+        Value::Map(self.runtime.store().snapshot())
+    }
+
+    /// User-modified state only (excluding untouched declared defaults).
+    pub fn changed_state(&self) -> Value {
+        Value::Map(self.runtime.store().changed())
+    }
+
+    /// Called whenever user or action state changes (skipping untouched initial defaults).
+    pub fn on_state_change(mut self, f: impl Fn(&Value, &mut App) + 'static) -> OpenUiView {
+        self.on_state_change = Some(Rc::new(f));
+        self
+    }
+
+    /// Called whenever the page's problems change (deduplicated; called with `&[]` when cleared).
+    pub fn on_error(mut self, f: impl Fn(&[Problem], &mut App) + 'static) -> OpenUiView {
+        self.on_error = Some(Rc::new(f));
+        self
+    }
+
+    /// Retries only failed queries, leaving succeeded queries untouched.
+    pub fn retry(&mut self, cx: &mut Context<Self>) {
+        let effects = self.runtime.retry_failed();
+        self.apply(effects, cx);
+    }
+
+    /// Refetches all queries on the page.
+    pub fn refresh(&mut self, cx: &mut Context<Self>) {
+        let effects = self.runtime.refresh();
+        self.apply(effects, cx);
+    }
+
+    /// True if any `Query` is currently fetching or waiting on an upstream query.
+    pub fn is_query_loading(&self) -> bool {
+        self.runtime.queries_loading()
+    }
+
+    pub(crate) fn hydrate_default(&mut self, form: Option<&str>, component: &str, name: &str, value: Value) {
+        if self.runtime.hydrate_default(form, component, name, value) {
+            self.drawn.state = self.runtime.store().snapshot();
+        }
+    }
+
     /// The renderers, to add or override components.
     pub fn registry_mut(&mut self) -> &mut Registry {
         Rc::make_mut(&mut self.registry)
     }
 
+    fn apply_framed_context(&mut self, msg: &message::Message) {
+        if self.framed_context_applied || msg.context.is_none() {
+            return;
+        }
+        let state = msg.context_state().unwrap_or_default();
+        let saved = msg.context_saved();
+        if !state.is_empty() || !saved.is_empty() {
+            self.runtime.restore(&state, saved);
+            self.last_changed_state = self.runtime.store().changed();
+            self.framed_context_applied = true;
+        }
+    }
+
     /// The next piece of the reply.
     pub fn push_chunk(&mut self, chunk: &str, cx: &mut Context<Self>) {
+        if let Some(raw) = &mut self.raw_framed {
+            raw.push_str(chunk);
+            let msg = message::read(raw, true);
+            self.apply_framed_context(&msg);
+            let parsed = self.stream.set(&msg.content, false, &self.library);
+            self.load(parsed, Reply::Streaming, cx);
+            return;
+        }
+        let enters_framed = chunk.contains(message::PREFIX)
+            || (self.stream.text().ends_with(']')
+                && format!("{}{chunk}", self.stream.text()).contains(message::PREFIX));
+        if enters_framed {
+            let mut raw = self.stream.text().to_string();
+            raw.push_str(chunk);
+            let msg = message::read(&raw, true);
+            self.raw_framed = Some(raw);
+            self.apply_framed_context(&msg);
+            let parsed = self.stream.set(&msg.content, false, &self.library);
+            self.load(parsed, Reply::Streaming, cx);
+            return;
+        }
         let parsed = self.stream.push(chunk, false, &self.library);
         self.load(parsed, Reply::Streaming, cx);
     }
 
     /// The reply ended: the page is complete and its queries run.
     pub fn finish(&mut self, cx: &mut Context<Self>) {
+        if let Some(raw) = &self.raw_framed {
+            let msg = message::read(raw, false);
+            self.apply_framed_context(&msg);
+            let parsed = self.stream.set(&msg.content, true, &self.library);
+            self.load(parsed, Reply::Ended, cx);
+            return;
+        }
         let parsed = self.stream.push("", true, &self.library);
         self.load(parsed, Reply::Ended, cx);
     }
@@ -170,6 +327,13 @@ impl OpenUiView {
     /// The reply was cut short (cancelled, or the connection dropped): the page stops streaming
     /// and stays as far as it got. Its queries never run: the reply didn't finish writing them.
     pub fn stop(&mut self, cx: &mut Context<Self>) {
+        if let Some(raw) = &self.raw_framed {
+            let msg = message::read(raw, false);
+            self.apply_framed_context(&msg);
+            let parsed = self.stream.set(&msg.content, false, &self.library);
+            self.load(parsed, Reply::Stopped, cx);
+            return;
+        }
         // The last streaming parse, not a complete one: a complete parse drops what still
         // waits on text that will never come (a `Form` before its buttons, and what the person
         // typed in it). Its pending values draw as nothing once the view isn't streaming.
@@ -182,6 +346,16 @@ impl OpenUiView {
     /// [`stop`](Self::stop)). Text that extends the previous text parses incrementally; anything
     /// else starts over.
     pub fn set_source(&mut self, text: &str, reply: Reply, cx: &mut Context<Self>) {
+        if text.contains(message::PREFIX) {
+            self.raw_framed = Some(text.to_string());
+            let msg = message::read(text, reply == Reply::Streaming);
+            self.apply_framed_context(&msg);
+            let parsed = self.stream.set(&msg.content, reply == Reply::Ended, &self.library);
+            self.load(parsed, reply, cx);
+            return;
+        }
+        self.raw_framed = None;
+        self.framed_context_applied = false;
         let parsed = self.stream.set(text, reply == Reply::Ended, &self.library);
         self.load(parsed, reply, cx);
     }
@@ -189,7 +363,14 @@ impl OpenUiView {
     /// Clears the page for a new reply: text, state, widget state and pending fetches.
     pub fn reset(&mut self, cx: &mut Context<Self>) {
         self.stream = Stream::new();
-        self.runtime = Runtime::new(self.library.clone());
+        let mut runtime = Runtime::new(self.library.clone());
+        for (name, func) in &self.functions {
+            runtime.register_function_arc(name.clone(), func.clone());
+        }
+        self.runtime = runtime;
+        self.last_changed_state = Map::new();
+        self.raw_framed = None;
+        self.framed_context_applied = false;
         self.drawn = Drawn::default();
         self.passwords = Passwords::default();
         self.generation += 1;
@@ -251,6 +432,14 @@ impl OpenUiView {
                 Effect::Wake { at_ms } => self.wake_at(at_ms, cx),
             }
         }
+        let changed = self.runtime.store().changed();
+        if changed != self.last_changed_state {
+            self.last_changed_state = changed;
+            if let Some(cb) = self.on_state_change.clone() {
+                let snapshot = Value::Map(self.last_changed_state.clone());
+                cb(&snapshot, cx);
+            }
+        }
         if redraw {
             let mut drawn = Drawn::of(&self.runtime, streaming);
             // A chunk can leave a streaming page with no root for a moment (a statement that
@@ -260,10 +449,14 @@ impl OpenUiView {
                 drawn.tree = self.drawn.tree.clone();
             }
             if drawn != self.drawn {
+                let problems_changed = drawn.problems != self.drawn.problems;
                 if let Some(tree) = &drawn.tree {
                     self.passwords.collect(tree);
                 }
                 self.drawn = drawn;
+                if problems_changed && let Some(cb) = self.on_error.clone() {
+                    cb(&self.drawn.problems, cx);
+                }
                 cx.notify();
             }
         }

@@ -123,6 +123,7 @@ fn value(v: &Value, lib: &Library, named: &mut IndexMap<String, String>) -> Stri
         ),
         Value::Plan(p) => plan(p, lib),
         Value::Bind(t) => t.clone(),
+        Value::Assign { target, expr } => format!("{target} = {}", node(expr, lib)),
     }
 }
 

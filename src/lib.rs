@@ -28,8 +28,11 @@ mod view;
 use std::sync::{Arc, LazyLock};
 
 pub use components::icon::lucide_icon;
-pub use openui_gpui_lang::runtime::{Event as ActionEvent, Reply, ToolError};
-pub use openui_gpui_lang::{Element, Library, Map, Value};
+pub use openui_gpui_lang::runtime::{Event as ActionEvent, LibFn, Reply, SavedRead, ToolError};
+pub use openui_gpui_lang::{
+    CallBuilder, ComponentBuilder, ComponentGroup, Element, Library, LibraryBuilder, Map, Problem, PromptOptions,
+    ToolSpec, Value, generate_system_prompt, merge, merge_with_root,
+};
 pub use render::{ElementKey, Flow, Props, Registry, RenderCx, RenderFn, RuntimeHandle, placeholder};
 pub use view::{OpenUiView, Tools};
 

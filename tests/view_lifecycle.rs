@@ -1,0 +1,199 @@
+//! Headless GPUI tests for Phase 1 `OpenUiView` lifecycle APIs, legacy action objects,
+//! custom functions, framing markers, state/error callbacks, and query retry/refresh.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use gpui::{App, AppContext as _, Task, TestAppContext};
+use openui_gpui::{
+    Element, Library, Map, OpenUiView, Problem, Props, Registry, Reply, SavedRead, ToolError, Tools, Value,
+};
+use serde_json::json;
+
+struct MockTools {
+    fail_second: Rc<RefCell<bool>>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl Tools for MockTools {
+    fn call(&self, tool: &str, _args: &Value, _cx: &mut App) -> Task<Result<Value, ToolError>> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        match tool {
+            "ok_tool" => Task::ready(Ok(Value::from_json(&json!({ "v": 10 })))),
+            "flaky_tool" => {
+                if *self.fail_second.borrow() {
+                    Task::ready(Err(ToolError::Failed("temp error".into())))
+                } else {
+                    Task::ready(Ok(Value::from_json(&json!({ "v": 20 }))))
+                }
+            }
+            _ => Task::ready(Err(ToolError::NotFound { tools: vec!["ok_tool".into(), "flaky_tool".into()] })),
+        }
+    }
+}
+
+#[test]
+fn legacy_action_objects_lower_to_plans() {
+    let make_el = |action: serde_json::Value| Element {
+        name: "Button".into(),
+        props: Map::from_iter([("action".into(), Value::from_json(&action))]),
+        statement: None,
+        partial: false,
+        dynamic: false,
+    };
+
+    let el_url = make_el(json!({ "type": "open_url", "url": "https://example.com" }));
+    let plan = Props::of(&el_url).plan("action").unwrap();
+    assert_eq!(plan.steps.len(), 1);
+    assert!(matches!(&plan.steps[0], openui_gpui_lang::Step::OpenUrl { url } if url == "https://example.com"));
+
+    let el_ctx = make_el(json!({ "type": "continue_conversation", "context": { "id": 7 } }));
+    let plan = Props::of(&el_ctx).plan("action").unwrap();
+    assert!(matches!(&plan.steps[0], openui_gpui_lang::Step::ToAssistant { context: Some(_), .. }));
+
+    let el_custom = make_el(json!({ "type": "copy_text", "params": { "text": "hello" } }));
+    let plan = Props::of(&el_custom).plan("action").unwrap();
+    assert!(matches!(
+        &plan.steps[0],
+        openui_gpui_lang::Step::Custom { name, params }
+        if name == "copy_text" && params.get("text") == Some(&Value::Str("hello".into()))
+    ));
+}
+
+#[gpui::test]
+fn view_state_error_callbacks_and_retry_refresh(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let state_updates = Rc::new(RefCell::new(Vec::<Value>::new()));
+    let error_updates = Rc::new(RefCell::new(Vec::<Vec<String>>::new()));
+    let fail_second = Rc::new(RefCell::new(true));
+    let calls = Arc::new(AtomicUsize::new(0));
+
+    let su = state_updates.clone();
+    let eu = error_updates.clone();
+    let initial = Value::from_json(&json!({ "$tab": "saved" }));
+
+    let view = cx.new(|cx| {
+        OpenUiView::new(cx)
+            .with_tools(MockTools { fail_second: fail_second.clone(), calls: calls.clone() })
+            .with_initial_state(initial)
+            .on_state_change(move |state, _| su.borrow_mut().push(state.clone()))
+            .on_error(move |probs: &[Problem], _| {
+                eu.borrow_mut().push(probs.iter().map(|p| p.code.to_string()).collect());
+            })
+    });
+
+    // Initial state does not fire on_state_change.
+    assert!(state_updates.borrow().is_empty());
+
+    let src = r#"root = Stack([TextContent($tab), TextContent(q1.v + ""), TextContent(q2.v + "")])
+$tab = "default"
+q1 = Query("ok_tool", {}, {v: 0})
+q2 = Query("flaky_tool", {}, {v: 0})"#;
+
+    cx.update(|cx| {
+        view.update(cx, |v, cx| v.set_source(src, Reply::Ended, cx));
+    });
+    cx.run_until_parked();
+
+    // Initial state wins over declared default and still did not fire on_state_change.
+    assert_eq!(cx.update(|cx| view.read(cx).state_snapshot()), Value::from_json(&json!({ "$tab": "saved" })));
+    assert!(state_updates.borrow().is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    // q2 failed -> on_error fired with tool-error.
+    assert!(error_updates.borrow().last().is_some_and(|e| e == &vec!["tool-error".to_string()]));
+    assert!(!cx.update(|cx| view.read(cx).is_query_loading()));
+
+    // Fix flaky_tool and call retry() -> only q2 refetches (calls goes 2 -> 3), errors clear.
+    *fail_second.borrow_mut() = false;
+    cx.update(|cx| view.update(cx, |v, cx| v.retry(cx)));
+    cx.run_until_parked();
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    assert_eq!(error_updates.borrow().last(), Some(&Vec::<String>::new()));
+
+    // saved_reads contains both q1 and q2; refresh() refetches both (calls goes 3 -> 5).
+    let saved = cx.update(|cx| view.read(cx).saved_reads());
+    assert_eq!(saved.len(), 2);
+    cx.update(|cx| view.update(cx, |v, cx| v.refresh(cx)));
+    cx.run_until_parked();
+    assert_eq!(calls.load(Ordering::SeqCst), 5);
+
+    // restore() updates state and saved reads without firing on_state_change.
+    let restore_state = Value::from_json(&json!({ "$tab": "restored" }));
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.restore(
+                &restore_state,
+                vec![("q1".into(), SavedRead { args: Value::Null, at_ms: 42, value: Value::Num(1.0) })],
+                cx,
+            );
+        });
+    });
+    assert!(state_updates.borrow().is_empty());
+    assert_eq!(
+        cx.update(|cx| view.read(cx).runtime().store().get("$tab").cloned()),
+        Some(Value::Str("restored".into()))
+    );
+}
+
+#[gpui::test]
+fn view_framed_messages_and_custom_functions_survive_reset(cx: &mut TestAppContext) {
+    cx.update(gpui_component::init);
+    let lib = Arc::new(
+        Library::builder()
+            .root("Stack")
+            .component_with("Stack", |c| c.required_param("children", json!({ "type": "array" })))
+            .component_with("TextContent", |c| c.required_param("text", json!({ "type": "string" })))
+            .function("Shout", |f| {
+                f.required_param("s", json!({ "type": "string" })).returns(json!({ "type": "string" }))
+            })
+            .build(),
+    );
+
+    let view = cx.new(|_| {
+        OpenUiView::with_library(lib.clone(), Registry::standard()).with_function("Shout", |args| {
+            Ok(Value::Str(args.get("s").and_then(Value::as_str).unwrap_or("").to_uppercase()))
+        })
+    });
+
+    // Stream a framed message split across chunks, including context state and end marker.
+    let chunks = [
+        "]]>openui:content?library=custom%401\n",
+        "root = Stack([TextContent(@Shout($msg))])\n",
+        "$msg = \"default\"\n",
+        "]]>openui:context\n",
+        "{\"state\":{\"$msg\":\"hello\"}}\n",
+        "]]>openui:end",
+    ];
+    for ch in chunks {
+        cx.update(|cx| view.update(cx, |v, cx| v.push_chunk(ch, cx)));
+    }
+    cx.update(|cx| view.update(cx, |v, cx| v.finish(cx)));
+    cx.run_until_parked();
+
+    let text_val = cx.update(|cx| {
+        let (tree, problems) = view.read(cx).runtime().tree_and_problems();
+        assert!(problems.is_empty(), "{problems:?}");
+        let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+        let Value::Element(t) = &children[0] else { panic!() };
+        t.props["text"].clone()
+    });
+    assert_eq!(text_val, Value::Str("HELLO".into()));
+
+    // After reset(), registered custom function still works.
+    cx.update(|cx| {
+        view.update(cx, |v, cx| {
+            v.reset(cx);
+            v.set_source("root = Stack([TextContent(@Shout(\"world\"))])", Reply::Ended, cx);
+        });
+    });
+    let text_val2 = cx.update(|cx| {
+        let (tree, problems) = view.read(cx).runtime().tree_and_problems();
+        assert!(problems.is_empty(), "{problems:?}");
+        let Value::List(children) = &tree.unwrap().props["children"] else { panic!() };
+        let Value::Element(t) = &children[0] else { panic!() };
+        t.props["text"].clone()
+    });
+    assert_eq!(text_val2, Value::Str("WORLD".into()));
+}

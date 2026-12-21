@@ -25,6 +25,11 @@ pub enum Value {
     Plan(Plan),
     /// A two-way binding of a bindable prop to a `$name` (spec §5.2).
     Bind(String),
+    /// A two-way binding with a transform expression: `$target = expr($value)`.
+    Assign {
+        target: String,
+        expr: Arc<Node>,
+    },
     /// Not arrived yet: a component prop or list item refers to a statement the stream hasn't
     /// written. Only while streaming; a complete program has none. A host draws a placeholder.
     Pending,
@@ -39,11 +44,25 @@ impl Value {
         matches!(self, Value::Pending)
     }
 
+    /// The `$name` target of a binding (`Value::Bind` or `Value::Assign`).
+    pub fn binding_target(&self) -> Option<&str> {
+        match self {
+            Value::Bind(target) | Value::Assign { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
     /// A list, an object, a component, a plan or a binding: JS's `typeof … === "object"`.
     pub fn is_object(&self) -> bool {
         matches!(
             self,
-            Value::List(_) | Value::Map(_) | Value::Element(_) | Value::Expr(_) | Value::Plan(_) | Value::Bind(_)
+            Value::List(_)
+                | Value::Map(_)
+                | Value::Element(_)
+                | Value::Expr(_)
+                | Value::Plan(_)
+                | Value::Bind(_)
+                | Value::Assign { .. }
         )
     }
 
@@ -86,7 +105,7 @@ impl Value {
                 "props": J::Object(el.props.iter().map(|(k, v)| (k.clone(), v.to_json())).collect()),
             }),
             Value::Plan(plan) => serde_json::json!({ "steps": plan.steps.len() }),
-            Value::Bind(target) => serde_json::json!({ "$binding": target }),
+            Value::Bind(target) | Value::Assign { target, .. } => serde_json::json!({ "$binding": target }),
         }
     }
 }

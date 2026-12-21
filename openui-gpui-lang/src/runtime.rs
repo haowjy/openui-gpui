@@ -2,7 +2,7 @@
 //! UI-free: every call returns the [`Effect`]s the host carries out (fetch a tool, wake later,
 //! hand an event to the app, redraw), and the host answers fetches with [`Runtime::deliver`].
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
@@ -13,6 +13,9 @@ use crate::library::Library;
 use crate::parse::Parsed;
 use crate::problem::{Problem, Source};
 use crate::value::{Element, Map, Node, Plan, Step, Value};
+
+/// A custom library function registered with [`Runtime`] (`@MyFunc(...)`).
+pub type LibFn = Arc<dyn Fn(&Map) -> Result<Value, String> + Send + Sync>;
 
 /// What the host does next.
 #[derive(Clone, Debug, PartialEq)]
@@ -78,6 +81,10 @@ impl Store {
         self.values.get(name)
     }
 
+    pub fn is_pristine(&self, name: &str) -> bool {
+        self.pristine.contains(name)
+    }
+
     /// Returns whether the value changed.
     pub fn set(&mut self, name: &str, value: Value, pristine: bool) -> bool {
         if pristine {
@@ -133,9 +140,13 @@ impl Store {
 struct QueryState {
     /// The latest result, the args it answered, and when it came.
     result: Option<(Value, String, u64)>,
-    /// The key (tool + args) of the last fetch asked for.
+    /// The key (tool + canonical args) of the last fetch asked for.
     asked: Option<String>,
     in_flight: Option<u64>,
+    /// True once at least one fetch has completed (or been satisfied from cache).
+    ever_fetched: bool,
+    /// Waiting on an upstream query in `waits_for` that has not resolved or errored yet.
+    waiting: bool,
     error: Option<Problem>,
     next_refresh_ms: Option<u64>,
 }
@@ -145,12 +156,11 @@ enum MutationStatus {
     Idle,
     Loading(u64),
     Success(Value),
-    Error(String),
+    Error(Problem),
 }
 
 /// A plan waiting on a mutation it ran.
 struct Waiting {
-    on: u64,
     rest: Vec<Step>,
     form: Option<String>,
 }
@@ -162,9 +172,10 @@ pub struct Runtime {
     queries: IndexMap<String, QueryState>,
     mutations: IndexMap<String, MutationStatus>,
     saved: IndexMap<String, SavedRead>,
+    functions: HashMap<String, LibFn>,
     reply: Reply,
     next_id: u64,
-    waiting: Option<Waiting>,
+    waiting: HashMap<u64, Waiting>,
     /// The shortest refresh interval honoured.
     pub min_refresh_ms: u64,
     now_ms: u64,
@@ -179,12 +190,37 @@ impl Runtime {
             queries: IndexMap::new(),
             mutations: IndexMap::new(),
             saved: IndexMap::new(),
+            functions: HashMap::new(),
             reply: Reply::Streaming,
             next_id: 0,
-            waiting: None,
+            waiting: HashMap::new(),
             min_refresh_ms: 0,
             now_ms: 0,
         }
+    }
+
+    /// Registers a custom library function (`@Name(...)`) on this runtime.
+    pub fn with_function(
+        mut self,
+        name: impl Into<String>,
+        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.register_function(name, f);
+        self
+    }
+
+    /// Registers or replaces a custom library function (`@Name(...)`).
+    pub fn register_function(
+        &mut self,
+        name: impl Into<String>,
+        f: impl Fn(&Map) -> Result<Value, String> + Send + Sync + 'static,
+    ) {
+        self.functions.insert(name.into(), Arc::new(f));
+    }
+
+    /// Registers a pre-wrapped custom library function (`@Name(...)`).
+    pub fn register_function_arc(&mut self, name: impl Into<String>, f: LibFn) {
+        self.functions.insert(name.into(), f);
     }
 
     pub fn library(&self) -> &Library {
@@ -247,42 +283,110 @@ impl Runtime {
     /// Fetches every query whose tool or args changed, or that `force` names.
     fn run_queries(&mut self, force: &HashSet<String>) -> Vec<Effect> {
         if self.reply != Reply::Ended {
+            for q in self.queries.values_mut() {
+                q.waiting = false;
+            }
             return Vec::new();
         }
         let blocked = self.cycle_members();
         let mut out = Vec::new();
         let infos = self.parsed.queries.clone();
-        for q in &infos {
-            if blocked.contains(&q.id) {
-                continue;
+        let mut started_this_pass: HashMap<String, u64> = HashMap::new();
+        let mut pass = 0;
+        loop {
+            pass += 1;
+            let mut copied_any = false;
+            for q in &infos {
+                if blocked.contains(&q.id) {
+                    if let Some(s) = self.queries.get_mut(&q.id) {
+                        s.waiting = false;
+                    }
+                    continue;
+                }
+                // A query reading another waits for that one's result.
+                let missing_dep = q
+                    .waits_for
+                    .iter()
+                    .any(|w| blocked.contains(w) || self.queries.get(w).is_none_or(|s| s.result.is_none()));
+                if missing_dep {
+                    let still_waiting = !q
+                        .waits_for
+                        .iter()
+                        .any(|w| blocked.contains(w) || self.queries.get(w).is_some_and(|s| s.error.is_some()));
+                    self.queries.entry(q.id.clone()).or_default().waiting = still_waiting;
+                    continue;
+                }
+                self.queries.entry(q.id.clone()).or_default().waiting = false;
+                let (tool, args) = {
+                    let host = Page(self);
+                    let ev = Eval::new(&self.lib, &host);
+                    let tool = q.tool.as_ref().map_or(Value::Null, |t| ev.eval(t, false));
+                    let args = q.args.as_ref().map_or(Value::Map(Map::new()), |a| ev.eval(a, false));
+                    (tool, args)
+                };
+                let tool = match tool {
+                    Value::Str(s) => s,
+                    Value::Null => continue,
+                    v => js::to_string(&v),
+                };
+                let key = format!("{tool}\u{0}{}", canonical_json(&args));
+                let forced = force.contains(&q.id);
+                if self.queries.get(&q.id).is_some_and(|s| s.asked.as_deref() == Some(&key)) && !forced {
+                    continue;
+                }
+                // Deduplicate against a fetch already started in this pass for the same key.
+                if let Some(&id) = started_this_pass.get(&key) {
+                    let state = self.queries.entry(q.id.clone()).or_default();
+                    state.asked = Some(key);
+                    state.in_flight = Some(id);
+                    state.error = None;
+                    continue;
+                }
+                if !forced {
+                    // Deduplicate against an existing in-flight fetch for the same key.
+                    let existing_in_flight = self
+                        .queries
+                        .iter()
+                        .find(|(id, s)| *id != &q.id && s.asked.as_deref() == Some(&key) && s.in_flight.is_some())
+                        .and_then(|(_, s)| s.in_flight);
+                    if let Some(id) = existing_in_flight {
+                        let state = self.queries.entry(q.id.clone()).or_default();
+                        state.asked = Some(key);
+                        state.in_flight = Some(id);
+                        state.error = None;
+                        continue;
+                    }
+                    // Reuse a live result already fetched for the exact same key.
+                    let existing_result = self
+                        .queries
+                        .iter()
+                        .find(|(id, s)| *id != &q.id && s.asked.as_deref() == Some(&key) && s.result.is_some())
+                        .and_then(|(_, s)| s.result.clone());
+                    if let Some(cached) = existing_result {
+                        let refresh = self.refresh_ms(&q.id);
+                        let state = self.queries.entry(q.id.clone()).or_default();
+                        state.asked = Some(key);
+                        state.in_flight = None;
+                        state.result = Some(cached);
+                        state.ever_fetched = true;
+                        state.error = None;
+                        state.next_refresh_ms = refresh.map(|r| self.now_ms + r);
+                        out.push(Effect::Redraw);
+                        copied_any = true;
+                        continue;
+                    }
+                }
+                self.next_id += 1;
+                let id = self.next_id;
+                started_this_pass.insert(key.clone(), id);
+                let state = self.queries.entry(q.id.clone()).or_default();
+                state.asked = Some(key);
+                state.in_flight = Some(id);
+                out.push(Effect::Fetch { id, statement: q.id.clone(), tool, args, mutation: false });
             }
-            // A query reading another waits for that one's result.
-            if q.waits_for.iter().any(|w| blocked.contains(w) || self.queries.get(w).is_none_or(|s| s.result.is_none()))
-            {
-                continue;
+            if !copied_any || pass >= infos.len().max(1) {
+                break;
             }
-            let (tool, args) = {
-                let host = Page(self);
-                let ev = Eval::new(&self.lib, &host);
-                let tool = q.tool.as_ref().map_or(Value::Null, |t| ev.eval(t, false));
-                let args = q.args.as_ref().map_or(Value::Map(Map::new()), |a| ev.eval(a, false));
-                (tool, args)
-            };
-            let tool = match tool {
-                Value::Str(s) => s,
-                Value::Null => continue,
-                v => js::to_string(&v),
-            };
-            let key = format!("{tool}\u{0}{}", args.to_json());
-            let state = self.queries.entry(q.id.clone()).or_default();
-            if state.asked.as_deref() == Some(&key) && !force.contains(&q.id) {
-                continue;
-            }
-            self.next_id += 1;
-            let id = self.next_id;
-            state.asked = Some(key);
-            state.in_flight = Some(id);
-            out.push(Effect::Fetch { id, statement: q.id.clone(), tool, args, mutation: false });
         }
         out
     }
@@ -297,38 +401,46 @@ impl Runtime {
             let ok = result.is_ok();
             let status = match result {
                 Ok(v) => MutationStatus::Success(v),
-                Err(e) => MutationStatus::Error(self.tool_problem(&name, e, Source::Mutation).message),
+                Err(e) => MutationStatus::Error(self.tool_problem(&name, e, Source::Mutation)),
             };
             self.mutations.insert(name, status);
             let mut out = vec![Effect::Redraw];
-            if let Some(w) = self.waiting.take_if(|w| w.on == id)
+            if let Some(w) = self.waiting.remove(&id)
                 && ok
             {
                 out.extend(self.run_steps(w.rest, w.form));
             }
             return out;
         }
-        let Some((name, state)) = self.queries.iter_mut().find(|(_, s)| s.in_flight == Some(id)) else {
+        let matching: Vec<String> =
+            self.queries.iter().filter(|(_, s)| s.in_flight == Some(id)).map(|(name, _)| name.clone()).collect();
+        if matching.is_empty() {
             // An answer for args that have since changed.
             return Vec::new();
-        };
-        let name = name.clone();
-        state.in_flight = None;
-        let asked = state.asked.clone().unwrap_or_default();
-        let args = asked.split_once('\u{0}').map_or(String::new(), |(_, a)| a.to_string());
-        match result {
-            Ok(v) => {
-                state.result = Some((v, args, now_ms));
-                state.error = None;
-            }
-            Err(e) => {
-                let p = self.tool_problem(&name, e, Source::Query);
-                self.queries[&name].error = Some(p);
-            }
         }
-        let refresh = self.refresh_ms(&name);
-        let state = &mut self.queries[&name];
-        state.next_refresh_ms = refresh.map(|r| now_ms + r);
+        for name in matching {
+            let asked = self.queries[&name].asked.clone().unwrap_or_default();
+            let args = asked.split_once('\u{0}').map_or(String::new(), |(_, a)| a.to_string());
+            match &result {
+                Ok(v) => {
+                    let state = &mut self.queries[&name];
+                    state.in_flight = None;
+                    state.ever_fetched = true;
+                    state.result = Some((v.clone(), args, now_ms));
+                    state.error = None;
+                }
+                Err(e) => {
+                    let p = self.tool_problem(&name, e.clone(), Source::Query);
+                    let state = &mut self.queries[&name];
+                    state.in_flight = None;
+                    state.ever_fetched = true;
+                    state.error = Some(p);
+                }
+            }
+            let refresh = self.refresh_ms(&name);
+            let state = &mut self.queries[&name];
+            state.next_refresh_ms = refresh.map(|r| now_ms + r);
+        }
         let mut out = vec![Effect::Redraw];
         out.extend(self.run_queries(&HashSet::new()));
         out.extend(self.wake());
@@ -398,6 +510,22 @@ impl Runtime {
         self.run_queries(&all)
     }
 
+    /// Retries only queries that failed, leaving succeeded queries untouched.
+    pub fn retry_failed(&mut self) -> Vec<Effect> {
+        let failed: HashSet<String> =
+            self.queries.iter().filter(|(_, q)| q.error.is_some()).map(|(id, _)| id.clone()).collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        for id in &failed {
+            if let Some(q) = self.queries.get_mut(id) {
+                q.asked = None;
+                q.error = None;
+            }
+        }
+        self.run_queries(&failed)
+    }
+
     /// When a query's shown value was read: now-ish for a live one, earlier for a saved one;
     /// None while it shows its defaults.
     pub fn read_at(&self, statement: &str) -> Option<u64> {
@@ -417,9 +545,32 @@ impl Runtime {
         out
     }
 
+    /// Evaluates a reactive assignment transform (`$target = expr($value)`) with `$value` bound
+    /// to `raw_value`, and writes the result to `target`.
+    pub fn write_assign(&mut self, target: &str, expr: &Node, raw_value: Value) -> Vec<Effect> {
+        let evaluated = {
+            let host = PageWithExtra { runtime: self, extra: ("$value", &raw_value) };
+            Eval::new(&self.lib, &host).eval(expr, false)
+        };
+        self.write(target, evaluated)
+    }
+
+    /// Writes through a binding value (`Value::Bind` or `Value::Assign`).
+    pub fn write_binding(&mut self, binding: &Value, raw_value: Value) -> Vec<Effect> {
+        match binding {
+            Value::Bind(target) => self.write(target, raw_value),
+            Value::Assign { target, expr } => self.write_assign(target, expr, raw_value),
+            _ => Vec::new(),
+        }
+    }
+
+    fn norm_form(form: Option<&str>) -> Option<&str> {
+        form.filter(|f| !f.is_empty())
+    }
+
     /// A form field's value (unwrapped), in form `form` or at page level.
     pub fn field(&self, form: Option<&str>, name: &str) -> Value {
-        let raw = match form {
+        let raw = match Self::norm_form(form) {
             None => self.store.get(name),
             Some(f) => match self.store.get(f) {
                 Some(Value::Map(m)) => m.get(name),
@@ -438,7 +589,7 @@ impl Runtime {
         let mut wrapped = Map::new();
         wrapped.insert("value".into(), value);
         wrapped.insert("componentType".into(), Value::Str(component.to_string()));
-        let (key, v) = match form {
+        let (key, v) = match Self::norm_form(form) {
             None => (name.to_string(), Value::Map(wrapped)),
             Some(f) => {
                 let mut data = match self.store.get(f) {
@@ -452,8 +603,39 @@ impl Runtime {
         if self.store.set(&key, v, false) { vec![Effect::Redraw] } else { Vec::new() }
     }
 
+    /// Hydrates a form field's default value only if it is not yet present in the store,
+    /// preserving pristine status so untouched defaults do not count as user edits.
+    /// Returns whether the store was updated.
+    pub fn hydrate_default(&mut self, form: Option<&str>, component: &str, name: &str, value: Value) -> bool {
+        let mut wrapped = Map::new();
+        wrapped.insert("value".into(), value);
+        wrapped.insert("componentType".into(), Value::Str(component.to_string()));
+        match Self::norm_form(form) {
+            None => {
+                if self.store.get(name).is_some() {
+                    return false;
+                }
+                self.store.set(name, Value::Map(wrapped), true)
+            }
+            Some(f) => {
+                if let Some(Value::Map(m)) = self.store.get(f)
+                    && m.contains_key(name)
+                {
+                    return false;
+                }
+                let pristine = self.store.get(f).is_none() || self.store.is_pristine(f);
+                let mut data = match self.store.get(f) {
+                    Some(Value::Map(m)) => m.clone(),
+                    _ => Map::new(),
+                };
+                data.insert(name.to_string(), Value::Map(wrapped));
+                self.store.set(f, Value::Map(data), pristine)
+            }
+        }
+    }
+
     fn form_state(&self, form: Option<&str>) -> Value {
-        if let Some(f) = form
+        if let Some(f) = Self::norm_form(form)
             && let Some(Value::Map(data)) = self.store.get(f)
         {
             let mut m = Map::new();
@@ -465,6 +647,7 @@ impl Runtime {
 
     /// A control was used: runs its plan, or with none sends `label` (spec §6.3).
     pub fn act(&mut self, label: &str, form: Option<&str>, action: Option<&Plan>) -> Vec<Effect> {
+        let form = Self::norm_form(form);
         match action {
             Some(plan) => self.run_steps(plan.steps.clone(), form.map(str::to_string)),
             None => vec![Effect::Event(Event {
@@ -502,7 +685,7 @@ impl Runtime {
                     self.mutations.insert(statement.clone(), MutationStatus::Loading(id));
                     out.push(Effect::Fetch { id, statement, tool, args, mutation: true });
                     // The rest waits for it; a failure stops them.
-                    self.waiting = Some(Waiting { on: id, rest: steps.collect(), form });
+                    self.waiting.insert(id, Waiting { rest: steps.collect(), form });
                     return out;
                 }
                 Step::Run { statement, mutation: false } => {
@@ -583,12 +766,26 @@ impl Runtime {
         let mut out = self.parsed.errors.clone();
         out.extend(runtime);
         out.extend(self.queries.values().filter_map(|q| q.error.clone()));
+        out.extend(self.mutations.values().filter_map(|m| match m {
+            MutationStatus::Error(p) => Some(p.clone()),
+            _ => None,
+        }));
         (tree, out)
     }
 
-    /// A query is fetching, and whether it has failed.
+    /// A query is fetching (or waiting on an upstream query), and whether it has failed.
     pub fn query_status(&self, statement: &str) -> (bool, bool) {
-        self.queries.get(statement).map_or((false, false), |q| (q.in_flight.is_some(), q.error.is_some()))
+        self.queries.get(statement).map_or((false, false), |q| (q.in_flight.is_some() || q.waiting, q.error.is_some()))
+    }
+
+    /// True if any query is currently fetching or waiting on an upstream query.
+    pub fn queries_loading(&self) -> bool {
+        self.parsed.queries.iter().any(|q| self.query_status(&q.id).0)
+    }
+
+    /// True if `statement` is refetching after having already completed an earlier fetch.
+    pub fn is_query_refetching(&self, statement: &str) -> bool {
+        self.queries.get(statement).is_some_and(|q| q.in_flight.is_some() && q.ever_fetched)
     }
 
     fn query_value(&self, name: &str) -> Option<Value> {
@@ -623,7 +820,7 @@ impl Host for Page<'_> {
                 MutationStatus::Idle => ("idle", Value::Null, Value::Null),
                 MutationStatus::Loading(_) => ("loading", Value::Null, Value::Null),
                 MutationStatus::Success(v) => ("success", v.clone(), Value::Null),
-                MutationStatus::Error(e) => ("error", Value::Null, Value::Str(e.clone())),
+                MutationStatus::Error(p) => ("error", Value::Null, Value::Str(p.message.clone())),
             };
             let mut m = Map::new();
             m.insert("status".into(), Value::Str(s.into()));
@@ -632,5 +829,81 @@ impl Host for Page<'_> {
             return Value::Map(m);
         }
         Value::Null
+    }
+
+    fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
+        match self.0.functions.get(name) {
+            Some(f) => f(args),
+            None => Err(format!("no implementation of @{name}")),
+        }
+    }
+}
+
+/// Overlay host that binds one extra `$state` variable (such as `$value` for reactive transforms).
+struct PageWithExtra<'a> {
+    runtime: &'a Runtime,
+    extra: (&'a str, &'a Value),
+}
+
+impl Host for PageWithExtra<'_> {
+    fn state(&self, name: &str) -> Value {
+        if name == self.extra.0 {
+            return self.extra.1.clone();
+        }
+        Page(self.runtime).state(name)
+    }
+
+    fn result(&self, name: &str) -> Value {
+        Page(self.runtime).result(name)
+    }
+
+    fn function(&self, name: &str, args: &Map) -> Result<Value, String> {
+        Page(self.runtime).function(name, args)
+    }
+}
+
+fn canonical_json(v: &Value) -> String {
+    let mut out = String::new();
+    write_canonical_json(v, &mut out);
+    out
+}
+
+fn write_canonical_json(v: &Value, out: &mut String) {
+    match v {
+        Value::Null | Value::Expr(_) | Value::Pending => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Num(n) if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 => {
+            out.push_str(&(*n as i64).to_string());
+        }
+        Value::Num(n) => match serde_json::Number::from_f64(*n) {
+            Some(num) => out.push_str(&num.to_string()),
+            None => out.push_str("null"),
+        },
+        Value::Str(s) => out.push_str(&serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())),
+        Value::List(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_canonical_json(item, out);
+            }
+            out.push(']');
+        }
+        Value::Map(fields) => {
+            let mut keys: Vec<&String> = fields.keys().collect();
+            keys.sort_unstable();
+            out.push('{');
+            for (i, k) in keys.into_iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&serde_json::to_string(k).unwrap_or_else(|_| "\"\"".into()));
+                out.push(':');
+                write_canonical_json(&fields[k], out);
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_json().to_string()),
     }
 }
