@@ -473,3 +473,22 @@ alias = Query("runs", {filter: "all"}, {rows: []})"#;
     assert!(rt.saved().is_empty());
     assert_eq!(stat(&rt), Value::Num(1.));
 }
+
+#[test]
+fn shared_query_deadline_waits_for_the_in_flight_fetch() {
+    let lib = Arc::new(library());
+    let mut rt = Runtime::new(lib.clone());
+    let program = format!("{PROGRAM}\nalias = Query(\"runs\", {{filter: $q}}, {{rows: []}}, 5)");
+    let fetch = fetches(&rt.set_program(parse(&program, &lib), Reply::Ended));
+    assert_eq!(fetch.len(), 1);
+    let now = 1_800_000_000_000;
+    let due = now + 5_000;
+    let wake = Effect::Wake { at_ms: due };
+    assert!(rt.deliver(fetch[0].0, Ok(rows(&["done"])), now).contains(&wake));
+    let refresh = fetches(&rt.refresh());
+    assert_eq!(refresh.len(), 1);
+    assert!(rt.tick(due).is_empty());
+    let settled = due + 10;
+    assert!(rt.deliver(refresh[0].0, Ok(rows(&["done"])), settled).contains(&wake));
+    assert_eq!(fetches(&rt.tick(settled)).len(), 1);
+}

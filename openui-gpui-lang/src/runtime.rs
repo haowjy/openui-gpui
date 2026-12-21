@@ -482,7 +482,17 @@ impl Runtime {
     }
 
     fn wake(&self) -> Option<Effect> {
-        self.queries.values().filter_map(|q| q.next_refresh_ms).min().map(|at_ms| Effect::Wake { at_ms })
+        if self.reply != Reply::Ended {
+            return None;
+        }
+        // A shared fetch can leave another reader's deadline due. Its delivery will re-arm
+        // the timer; waking before then would repeatedly tick at the same past deadline.
+        self.queries
+            .iter()
+            .filter(|(id, _)| !self.in_flight(id))
+            .filter_map(|(_, q)| q.next_refresh_ms)
+            .min()
+            .map(|at_ms| Effect::Wake { at_ms })
     }
 
     /// Time passed: due refreshes fetch again.
