@@ -4,7 +4,9 @@
 url = "https://github.com/haowjy/meridian-dev-workflow"
 
 [settings]
+min_mars_version = "0.50.0"
 targets = [".claude", ".pi", ".opencode", ".codex", ".agy"]
 
-[settings.meridian.agent_copy]
+[settings.native_agents]
 harnesses = ["claude"]
+every_agent = false
