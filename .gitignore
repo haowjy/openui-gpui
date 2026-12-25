@@ -3,6 +3,7 @@ Cargo.lock.bak
 /snapshots/out
 .env
 # agent tooling (managed by mars/meridian)
+mars.lock
 /.agents/
 /.agy/
 /.claude/
